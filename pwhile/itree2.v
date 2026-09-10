@@ -1,10 +1,10 @@
 (* -------------------------------------------------------------------- *)
-(* ----------------- *) Require Import ClassicalFacts Setoid Morphisms.
-From mathcomp.ssreflect Require Import all_ssreflect.
-From mathcomp.algebra   Require Import all_algebra.
+From Stdlib             Require Import ClassicalFacts Setoid Morphisms.
+From mathcomp           Require Import boot order.
+From mathcomp.algebra   Require Import algebra.
 From mathcomp.classical Require Import boolp.
 From mathcomp.reals     Require Import reals constructive_ereal.
-From mathcomp.analysis  Require Import counting_distr.
+From mathcomp.analysis  Require Import subpmf.
 (* ----------------- *) Require Import inhabited passn pwhile psemantic.
 
 From ITree Require Import
@@ -30,17 +30,21 @@ Import GRing.Theory Num.Theory Order.Theory.
 Local Open Scope ring_scope.
 Local Open Scope syn_scope.
 Local Open Scope mem_scope.
+Local Open Scope subpmf_scope.
 
 Variant Rnd : Type -> Type :=
-  | GetRnd : forall t : IhbType.type, {distr t / R} -> Rnd t.
+  | GetRnd : forall t : IhbType.type, R.-pmf t -> Rnd t.
 
 Variant Call : Type -> Type :=
   | CallE (f:ident) : Call unit.
 
 Variant InstrE {ident : eqType}  {mem : memType ident} : Type -> Type :=
   | Assig : forall t : IhbType.type,  vars t -> expr_ ident mem t  -> InstrE unit
-  | RAssig :  forall t : IhbType.type,  vars t -> expr_ ident mem {distr t / R}  -> InstrE unit
-  | EvalCond : bexpr -> InstrE bool.
+  | GAssig : forall t : IhbType.type,  vars t -> expr_ ident mem t  -> InstrE unit
+  | RAssig :  forall t : IhbType.type,  vars t -> expr_ ident mem R.-pmf t  -> InstrE unit
+  | EvalCond : bexpr -> InstrE bool
+  | EnterBlock : seq (@binding ident mem) -> InstrE mem
+  | LeaveBlock : mem -> seq (@binding ident mem) -> InstrE unit.
 
 Section ParSem.
 
@@ -73,7 +77,11 @@ Section ParSem.
     | abort => ITree.spin
     | skip => Ret tt
     | x <<- e => trigger (Assig x e)
+    | gassign _ x e => trigger (GAssig x e)
     | x <$- e => trigger (RAssig x e)
+    | block bs c rs =>
+        bind (trigger (EnterBlock bs))
+          (fun m0 => bind (com_sem c) (fun _ => trigger (LeaveBlock m0 rs)))
     | If e then c1 else c2 =>
            bind (trigger (EvalCond e))
              (fun b =>  match b with
@@ -114,6 +122,19 @@ Section InstrSem.
               (fun m =>
                  let m := m.[x <- (esem e m)] in
                  trigger (@Put cmem m))
+      | GAssig _ x e =>
+            bind (trigger (@Get cmem))
+              (fun m =>
+                 let m := m.{x <- (esem e m)} in
+                 trigger (@Put cmem m))
+      | EnterBlock bs =>
+            bind (trigger (@Get cmem))
+              (fun m =>
+                 bind (trigger (@Put cmem (minit m bs)))
+                   (fun _ => Ret m))
+      | LeaveBlock m0 rs =>
+            bind (trigger (@Get cmem))
+              (fun m' => trigger (@Put cmem (mret m0 m' rs)))
       | RAssig _ x e =>
             bind (trigger (@Get cmem))
             (fun m =>
@@ -140,25 +161,25 @@ Section PropSem.
 
   Context {T : choiceType}.
 
-  Fixpoint dinterp' (t : itree' Rnd T) (n : nat) : {distr T / R} :=
+  Fixpoint dinterp' (t : itree' Rnd T) (n : nat) : R.-pmf T :=
     if n is n.+1 then
       match t with
-      | RetF r => dunit r
+      | RetF r => pmf_ret r
       | TauF t => dinterp' (observe t) n
       | VisF _ e k =>
-          match e in Rnd A return (A -> itree Rnd T) -> {distr T / R} with
+          match e in Rnd A return (A -> itree Rnd T) -> R.-pmf T with
           | GetRnd _ mu =>
-              fun k0 => \dlet_(t <- mu) (dinterp' (observe (k0 t)) n)
+              fun k0 => \bind_(t <- mu) (dinterp' (observe (k0 t)) n)
           end k
       end
-    else dnull.
+    else pmf_zero.
 
-  Definition dinterp (t : itree Rnd T) : {distr T / R}  :=
-    dlim (dinterp' (observe t)).
+  Definition dinterp (t : itree Rnd T) : R.-pmf T  :=
+    pmf_lim (dinterp' (observe t)).
 
 End PropSem.
 
-Definition interp_full (c:cmd) (ps: ident -> cmd) : cmem -> {distr cmem / R} :=
+Definition interp_full (c:cmd) (ps: ident -> cmd) : cmem -> R.-pmf cmem :=
   fun s => dinterp (interp_intr (interp_call ps (com_sem c)) s).
 
 (* Section Truc2. *)
