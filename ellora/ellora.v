@@ -4,8 +4,10 @@ From mathcomp.classical Require Import boolp filter.
 From mathcomp.classical Require Import unstable.
 From mathcomp.reals     Require Import reals constructive_ereal.
 From mathcomp.analysis  Require Import subpmf ereal sequences.
-From xhl.pwhile Require Import notations inhabited pwhile psemantic passn range.
-From xhl.hl Require Import hl.
+From xhl.pwhile         Require Import notations inhabited mem pwhile psemantic
+  passn range.
+From xhl.hl             Require Import hl.
+From xhl                Require Import misc.
 
 Set   Implicit Arguments.
 Unset Strict Implicit.
@@ -20,8 +22,23 @@ Local Open Scope sem_scope.
 Local Open Scope mem_scope.
 Local Open Scope subpmf_scope.
 
+Section Ellora.
+Context {R : realType} {A B : codeType} {X Xg Y : eqType}
+        {mem : memType A B X Xg}.
+
+Local Notation Distr T := R.-pmf T%type.
+Local Notation vars    := (vars_ X).
+Local Notation gvars   := (vars_ Xg).
+Local Notation expr    := (@expr_ A B X Xg mem).
+Local Notation dexpr T := (expr (Distr T)).
+Local Notation cmd     := (@cmd_ R A B X Xg mem Y).
+Local Notation psi     := (Y -> (@cmd_ R A B X Xg mem Y)).
+Local Notation assn    := (pred mem).
+Local Notation ssem    := (@ssem_ R A B X Xg Y mem).
+Local Notation mnull   := (@pmf_zero R mem).
+
 (* -------------------------------------------------------------------- *)
-Local Notation dmem  := (Distr cmem).
+Local Notation dmem  := (Distr mem).
 Local Notation dassn := (pred  dmem).
 Local Notation dassn2 := (dmem -> dassn).
 
@@ -113,7 +130,7 @@ Qed.
 Lemma tclosed_square (P : assn) : tclosed (fun n => □ P)%A (□ P).
 Proof.
 move=> mu hmu mucvg; apply/detmP => m; case/dinsupp_dlim.
-by move=> n mux; have/asboolP := hmu n => /(_ _ mux).
+by move=> n mux; have/asboolP := hmu n => /(_ m) -> //; exact: mux.
 Qed.
 
 (* -------------------------------------------------------------------- *)
@@ -202,8 +219,6 @@ Arguments dassn_map : simpl never.
 
 Notation "P .[ F ]" := (dassn_map P F) : assn.
 
-Notation psi := (ident -> cmd_ ident cmem ident).
-
 (* -------------------------------------------------------------------- *)
 Local Notation iwhilen k b c := (iterc k (IfT b then c)).
 
@@ -213,18 +228,18 @@ Section Logic.
 Definition post_shift (post : nat -> dassn2) n : dassn2 :=
  if n is n'.+1 then post n' else (fun _ => eqmu pmf_zero).
 
-Inductive sellora : psi -> (ident -> dassn) -> (ident -> dassn2) -> dassn -> dassn -> cmd -> Prop :=
+Inductive sellora : psi -> (Y -> dassn) -> (Y -> dassn2) -> dassn -> dassn -> cmd -> Prop :=
 | EAbort P pre post ps : sellora ps pre post P (□ pred0) abort
 
 | ESkip P pre post  ps : sellora ps pre post P P skip
 
-| EAssign {t : IhbType.type} P (x : vars t) (e : expr t) pre post ps:
+| EAssign {t : A} P (x : vars t) (e : expr t) pre post ps:
     sellora ps pre post (P.[fun mu => dssem ps (x <<- e) mu])%A P (x <<- e)
 
-| EGAssign {t : IhbType.type} P (x : vars t) (e : expr t) pre post ps:
+| EGAssign {t : B} P (x : gvars t) (e : expr t) pre post ps:
     sellora ps pre post (P.[fun mu => dssem ps (G x <<- e) mu])%A P (G x <<- e)
 
-| ESample {t : IhbType.type} P (x : vars t) (d : dexpr t) pre post ps:
+| ESample {t : A} P (x : vars t) (d : dexpr t) pre post ps:
     sellora ps pre post (P.[fun mu => dssem ps (x <$- d) mu])%A P (x <$- d)
 
 | ECond P P' Q Q' e c1 c2 ps pre post :
@@ -253,11 +268,11 @@ Inductive sellora : psi -> (ident -> dassn) -> (ident -> dassn2) -> dassn -> das
 
 | H_khl : forall P Q c pre post ps,
      sellora2 ps pre post P (fun _ => Q) c -> sellora ps pre post P Q c
-with sellora2: psi -> (ident -> dassn) -> (ident -> dassn2) -> dassn -> dassn2 -> cmd -> Prop :=
+with sellora2: psi -> (Y -> dassn) -> (Y -> dassn2) -> dassn -> dassn2 -> cmd -> Prop :=
    | H_hl: forall P (Q:dassn2) c pre post ps,
        (forall s0, sellora ps pre post (eqmu s0) (fun s => P s0 ==> Q s0 s) c) ->
        sellora2 ps pre post P Q c
-   | EBlock : forall (F : cmem -> dmem) bs c rs pre post ps,
+   | EBlock : forall (F : mem -> dmem) bs c rs pre post ps,
        (forall m, sellora ps pre post (eqmu (pmf_ret(minit m bs))) (eqmu (F m)) c) ->
        sellora2 ps pre post xpredT
          (fun mu => eqmu (\bind_(m <- mu) \bind_(m' <- F m) pmf_ret(mret m m' rs)))
@@ -377,7 +392,7 @@ Lemma ellora_semmap P c : ellora P.[fun mu => dssem ps c mu] P c.
 Proof. by []. Qed.
 
 (* -------------------------------------------------------------------- *)
-Lemma ellora_block (F : cmem -> dmem) bs c rs :
+Lemma ellora_block (F : mem -> dmem) bs c rs :
   (forall m, ellora (eqmu (pmf_ret(minit m bs))) (eqmu (F m)) c) ->
   kellora xpredT
     (fun mu => eqmu (\bind_(m <- mu) \bind_(m' <- F m) pmf_ret(mret m m' rs)))
@@ -394,8 +409,8 @@ Qed.
 Lemma ellora_while_cond b c :
   ellora (□ predT) (□ `[{~~ b}]) (While b Do c).
 Proof.
-move=> mu _; apply/detmP=> m; rewrite /dssem => /supp_pmf_bind[m' _].
-rewrite ssem_whileE; case/dinsupp_dlim=> -[|p].
+move=> mu _; apply/detmP=> m ; rewrite /dssem => /supp_pmf_bind[m' _].
+rewrite ssem_whileE; case /dinsupp_dlim => -[|p].
 + by rewrite /= ssem_abortE mem_supp pmf_zeroE eqxx.
 rewrite whilen_iterc ssem_seqE => /supp_pmf_bind[m'' _].
 rewrite ssem_ifE; case: ifPn.
@@ -426,8 +441,10 @@ pose F n := \bind_(x <- mu) ssem ps (whilen b c n) x.
 have ->: \lim_(n) F n = \lim_(n) F n.+1.
 + by apply/subpmf_eqP=> m; rewrite pmf_lim_bump.
 apply: (uclosed_and Quclosed (@uclosed_square (`[{~~ b}])%A)).
-+ move=> n; pose R := ssem ps (iwhilen n b c ;; IfT b then abort).
-  rewrite [X in X \in _](_ : _ = \bind_(x <- mu) R x) {}/R {}/F.
+(* + move=> n; pose Rw := ssem ps (iwhilen n b c ;; IfT b then abort). *)
+(*   rewrite [X in X \in _](_ : _ = \bind_(x <- mu) R x) {}/R {}/F. *)
++ move=> n; pose Rw := ssem ps (iwhilen n b c ;; IfT b then abort).
+  rewrite [X in X \in _](_ : _ = \bind_(x <- mu) Rw x) {}/Rw {}/F.
   * by apply eq_in_dlet => // m _; rewrite whilen_iterc.
   move: P0_mu; rewrite -(subnn n); move: mu (leqnn n).
   elim: {1 4 5}n => [|m ihm] mu Hn.
@@ -438,8 +455,8 @@ apply: (uclosed_and Quclosed (@uclosed_square (`[{~~ b}])%A)).
     rewrite !bsemE; case: ifPn; first by rewrite pmf_zeroE eqxx.
     by rewrite pmf_retE pnatr_eq0 eqb0 negbK => ? /eqP<-.
   move=> PS_mu; pose d := \bind_(x <- mu) ssem ps (IfT b then c) x.
-  pose R x := ssem ps (iterc m (IfT b then c) ;; IfT b then abort) x.
-  rewrite [pmf_bind _ _](_ : _ = \bind_(x <- d) R x) {}/R {}/d.
+  pose Rw x := ssem ps (iterc m (IfT b then c) ;; IfT b then abort) x.
+  rewrite [pmf_bind _ _](_ : _ = \bind_(x <- d) Rw x) {}/Rw {}/d.
   + rewrite dlet_dlet; apply eq_in_dlet=> // m1 _.
     by rewrite ssem_seqE itercSl -ssem_seqE sem_seqA ssem_seqE.
   apply ihm; first by apply ltnW. by rewrite -subnSK //; apply hP.
@@ -510,15 +527,15 @@ Proof. by move=> hc spc llc mu; apply/spc=> m; apply/modll. Qed.
 
 (** Hoare triple for a com with procedure context **)
 
-Definition ellora_triple_ctx (pre : ident -> dassn)
-                             (post : ident -> dassn2)
+Definition ellora_triple_ctx (pre : Y -> dassn)
+                             (post : Y -> dassn2)
                              (ps: psi) (P: dassn) (Q: dassn2) (c: cmd) :=
  (forall p, kellora_ ps (pre p) (post p) (call p)) -> kellora_ ps P Q c.
 
 (** Hoare triple for a procedure with procedure context **)
 
-Definition ellora_triple_proc_ctx (pre : ident -> dassn)
-                                  (post : ident -> nat -> dassn2)
+Definition ellora_triple_proc_ctx (pre : Y -> dassn)
+                                  (post : Y -> nat -> dassn2)
                                   (ps_init :psi):=
   forall p ps n, ellora_triple_ctx
               pre
@@ -529,9 +546,9 @@ Definition ellora_triple_proc_ctx (pre : ident -> dassn)
               (ps_init p).
 
 Lemma recursive_proc  (ps': psi)
-                      (pre : ident -> dassn)
-                      (post : ident -> nat -> dassn2)
-                      (postinf : ident -> dassn2)  :
+                      (pre : Y -> dassn)
+                      (post : Y -> nat -> dassn2)
+                      (postinf : Y -> dassn2)  :
   (forall p s, tclosed (fun n => post_shift (post p) n s)  (postinf p s)) ->
     ellora_triple_proc_ctx pre post ps' ->
   (forall p, kellora_ ps' (pre p) (postinf p) (call p)).
@@ -545,7 +562,7 @@ have key : forall n p s, s \in pre p ->
     dssem (k_inliner_ps1 n ps') (call p) s \in post_shift (post p) n s.
   elim => [|n IHn] p s hP.
   - have -> : dssem (k_inliner_ps1 0 ps') (call p) s = pmf_zero.
-      rewrite /dssem; transitivity (\bind_(m0 <- s) (pmf_zero : Distr cmem)).
+      rewrite /dssem; transitivity (\bind_(m0 <- s) (pmf_zero : Distr mem)).
         by apply/eq_in_dlet => // m0 _; rewrite KU /=.
       by apply/subpmf_eqP => x; rewrite pmf_bindC pmf_zeroE mulr0.
     by rewrite /post_shift; apply/asboolP.
@@ -579,9 +596,9 @@ Qed.
 
 Theorem recursion_hoare_triple :
   forall P (Q:dassn2) c
-    (pre : ident -> dassn)
-    (post : ident -> nat -> dassn2)
-    (postinf : ident -> dassn2)  ,
+    (pre : Y -> dassn)
+    (post : Y -> nat -> dassn2)
+    (postinf : Y -> dassn2)  ,
     (forall p s, tclosed (fun n => post_shift (post p) n s)  (postinf p s)) ->
     ellora_triple_proc_ctx pre post ps  ->
     ellora_triple_ctx pre postinf ps P Q c ->
@@ -732,10 +749,10 @@ apply/(EConseq _ _ (@ECond P1 R1 P2 R2 _ _ _ _ _ _ _ _)) => //.
   by move/asboolP=> ->; apply/asboolP.
 Qed.
 
-Definition pre_mgt : ident -> dassn :=   fun (f:ident) => xpredT.
+Definition pre_mgt : Y -> dassn :=   fun (f:Y) => xpredT.
 
-Definition cl_mgt ps : ident -> dassn2 :=
-  fun (f:ident) => (fun mu => eqmu (dssem ps (ps f) mu)).
+Definition cl_mgt ps : Y -> dassn2 :=
+  fun (f:Y) => (fun mu => eqmu (dssem ps (ps f) mu)).
 
 Lemma rel_complete_d (c : cmd) P Q ps' :
   ellora_ ps' P Q c ->
@@ -838,20 +855,20 @@ Proof.
       - by move=> nu /= /implyP H; apply: H; apply/asboolP.
       - by move=> nu /asboolP ->; apply/asboolP. }
     pose I n := iter n (seqc^~ (IfT e then c0)) skip.
-    pose A n := eqmu (dssem ps' (I n) mu).
-    pose B n := eqmu (dssem ps' (I n ;; IfT e then abort) mu).
+    pose Ai n := eqmu (dssem ps' (I n) mu).
+    pose Bi n := eqmu (dssem ps' (I n ;; IfT e then abort) mu).
     pose Qinf := eqmu (dssem ps' (While e Do c0) mu).
-    apply/(EConseq _ _ (@EWhileTClosed A B Qinf _ _ _ _ _ _ _ _)).
+    apply/(EConseq _ _ (@EWhileTClosed Ai Bi Qinf _ _ _ _ _ _ _ _)).
     { by move=> nu /asboolP ->; apply/asboolP => /=;
         rewrite /dssem !bsemE dlet_dunit_id. }
     { move=> nu /andP[/asboolP -> _]; apply/implyP => Pmu.
       exact: (Hhl mu Pmu). }
-    { move=> n; rewrite /A {2}/I; set D := dssem ps' (iter _ _ _) _.
+    { move=> n; rewrite /Ai {2}/I; set D := dssem ps' (iter _ _ _) _.
       have ->: D = dssem ps' (IfT e then c0) (dssem ps' (I n) mu)
         by rewrite /D iterS dssem_seqE.
       apply/rel_cpl_if; first exact: rc0.
       by move=> d; apply: rel_cpl_skip. }
-    { move=> n; rewrite /A /B; set D := dssem ps' (_ ;; _) _.
+    { move=> n; rewrite /Ai /Bi; set D := dssem ps' (_ ;; _) _.
       have ->: D = dssem ps' (IfT e then abort) (dssem ps' (I n) mu)
         by rewrite /D dssem_seqE.
       apply/rel_cpl_if; first by move=> d; apply: rel_cpl_abort.
@@ -952,8 +969,8 @@ apply: derivable_mut.
      apply: (H_adapt hP hQ (IH _ heq)).
 Qed.
 
-Definition cl_mgt_n ps : ident -> nat -> dassn2 :=
-  fun (f:ident) (n:nat) =>
+Definition cl_mgt_n ps : Y -> nat -> dassn2 :=
+  fun (f:Y) (n:nat) =>
     (fun mu => eqmu ((\bind_(m <- mu) ssem_aux (ubnf ps n) (ps f) m))).
 
 Theorem kellora_complete: forall P c (Q: dassn2) ps pre post,
@@ -982,7 +999,7 @@ have Ha : forall n f mu, post_shift (cl_mgt_n ps f) n mu = cl_mgt (k_inliner_ps1
   move=> n f mu; rewrite /cl_mgt Hcall_eq; case: n => [|k].
   - rewrite p0.
     suff -> : dssem (k_inliner_ps1 0 ps) (call f) mu = pmf_zero by [].
-    rewrite /dssem; transitivity (\bind_(m0 <- mu) (pmf_zero : Distr cmem)).
+    rewrite /dssem; transitivity (\bind_(m0 <- mu) (pmf_zero : Distr mem)).
       by apply/eq_in_dlet => // m0 _; rewrite KU /=.
     by apply/subpmf_eqP => x; rewrite pmf_bindC pmf_zeroE mulr0.
   - rewrite pS.
@@ -1018,3 +1035,5 @@ by apply ellora_kellora.
 Qed.
 
 End Complete.
+
+End Ellora.

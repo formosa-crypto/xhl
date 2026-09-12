@@ -1008,8 +1008,8 @@ exists (ξL, ξR) => /=; split => [a|b|||].
   have E2 : (fun n => rsum (FR b n)) = (fun n => η2 (ω n) b).
   * by apply/funext => n /=; rewrite -dsndE_rsum exlift_dsndR.
   by rewrite E2.
-+ by move=> a b /dinsupp_dlim [K] /(_ _ (leqnn _)) /exlift_dsuppL.
-+ by move=> a b /dinsupp_dlim [K] /(_ _ (leqnn _)) /exlift_dsuppR.
++ by move=> a b /dinsupp_dlimK [K] /(_ _ (leqnn _)) /exlift_dsuppL.
++ by move=> a b /dinsupp_dlimK [K] /(_ _ (leqnn _)) /exlift_dsuppR.
 apply/edist_le_supp => //= X subX.
 pose L n : elift.R := \P_[deliftL (ηL (ω n))] X.
 pose R n : elift.R := \P_[deliftR (ηR (ω n))] X.

@@ -5,8 +5,7 @@ From mathcomp.classical Require Import boolp.
 From mathcomp.classical Require Import unstable.
 From mathcomp.reals     Require Import reals.
 From mathcomp.analysis  Require Import subpmf.
-(* ----------------- *) Require Import pwhile passn.
-From xhl                Require Import misc.
+(* ----------------- *) Require Import passn misc.
 
 Set   Implicit Arguments.
 Unset Strict Implicit.
@@ -16,11 +15,18 @@ Unset SsrOldRewriteGoalsOrder.
 Import GRing.Theory Num.Theory Order.Theory.
 
 Local Open Scope ring_scope.
-Local Open Scope syn_scope.
-Local Open Scope mem_scope.
 Local Open Scope subpmf_scope.
 
 (* -------------------------------------------------------------------- *)
+(* [R] is a section variable, not the [Parameter] of a particular pwhile:
+ * this file is then chain-neutral -- it states nothing about memories, and
+ * its lemmas apply to distributions over *any* realType, whichever [R] the
+ * client's pwhile happens to declare. *)
+Section RangeDef.
+Context {R : realType}.
+
+Local Notation Distr T := R.-pmf T%type.
+
 Definition range {A : choiceType} (P : pred A) (mu : Distr A) :=
   forall m, m \in supp mu -> P m.
 
@@ -50,7 +56,7 @@ Proof. by move=> hA hB y /supp_pmf_bind[x] /hA /hB /(_ y). Qed.
 Lemma dinsupp_dlim (mu : nat -> Distr A) x:
   x \in supp (\lim_(n) mu n) ->
     exists k, x \in supp (mu k).
-Proof. by move=> /dinsupp_dlim[K] /(_ _ (leqnn _)) h; exists K. Qed.
+Proof. by move=> /dinsupp_dlimK[K] /(_ _ (leqnn _)) h; exists K. Qed.
 
 Lemma range_dlim P (mu : nat -> Distr A):
   (forall n, range P (mu n)) -> range P (pmf_lim mu).
@@ -78,3 +84,4 @@ by rewrite /mem /= /in_mem /= => ->.   (* TODO: simplify this *)
 Qed.
 
 End Range.
+End RangeDef.
