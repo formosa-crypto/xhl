@@ -2,8 +2,9 @@
 (* ----------------- *) Require Import Setoid Morphisms.
 From mathcomp Require Import boot order algebra.
 From mathcomp.classical Require Import boolp.
+From mathcomp.classical Require Import unstable.
 From mathcomp.reals     Require Import reals.
-From mathcomp.analysis  Require Import counting_distr.
+From mathcomp.analysis  Require Import subpmf.
 From xhl.pwhile Require Import notations inhabited pwhile psemantic passn range.
 
 Set   Implicit Arguments.
@@ -26,7 +27,7 @@ Definition assn := (pred mem).
 Definition assn2 := (mem -> pred mem).
 
 Definition forall_in {T : IhbType.type} (mu : mem -> Distr T) (P : T -> assn) : assn :=
-  `[< fun m => forall t,  t \in dinsupp (mu m) -> P t m >]%A.
+  `[< fun m => forall t,  t \in supp (mu m) -> P t m >]%A.
 
 Definition cmd  := (@cmd_ X mem Y).
 Definition psi := Y -> cmd.

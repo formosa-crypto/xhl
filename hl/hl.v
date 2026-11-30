@@ -3,8 +3,9 @@
 From mathcomp           Require Import boot order.
 From mathcomp.algebra   Require Import algebra.
 From mathcomp.classical Require Import boolp.
+From mathcomp.classical Require Import unstable.
 From mathcomp.reals     Require Import reals.
-From mathcomp.analysis  Require Import counting_distr.
+From mathcomp.analysis  Require Import subpmf.
 From xhl.pwhile Require Import notations inhabited pwhile psemantic passn range.
 From xhl.hl     Require Import hl_stmt.
 
@@ -19,6 +20,7 @@ Local Open Scope ring_scope.
 Local Open Scope syn_scope.
 Local Open Scope sem_scope.
 Local Open Scope mem_scope.
+Local Open Scope subpmf_scope.
 
 Section HL.
 Context {X Y : eqType} {mem : memType X}.
@@ -206,7 +208,7 @@ Proof.
   move => m.
   have := (@range_while e c m).
   move => /pr_range <-.
-  apply eq_in_pr.
+  apply supp_eq_pmf_prob.
   move => ? ? //=.
   rewrite !unfold_in => //=.
   by rewrite Bool.negb_involutive.
@@ -216,7 +218,8 @@ Qed.
 Lemma hl_ll (P Q : assn) (c:cmd) m:
   hl P c Q -> P m -> \P_[ssem_ ps c m] predT = 1 -> \P_[ssem_ ps c m] Q = 1.
 Proof.
- by move=> Hhl /Hhl HP <-; rewrite !pr_exp;apply/eq_exp => x /HP ->.
+  move=> Hhl /Hhl HP <-; rewrite !pmf_prob_expectation.
+  by apply/supp_eq_pmf_expectation => x /HP ->.
 Qed.
 
 (* -------------------------------------------------------------------- *)
@@ -237,7 +240,7 @@ Lemma recursive_proc ps' cl' :
 Proof.
   move => h p s hP.
   rewrite /range.
-  rewrite /dinsupp.
+  rewrite /supp.
   rewrite -dlim_inliner_ssem.
   apply/range_dlim=> n.
   revert hP; revert p; revert s.
@@ -320,11 +323,11 @@ Section Complete.
 
 (* Most-general procedure contract *)
 Definition cl_mgt ps : phi :=
-  fun f => (xpredT, (fun s0 s => s \in dinsupp (ssem_ ps (ps f) s0))).
+  fun f => (xpredT, (fun s0 s => s \in supp (ssem_ ps (ps f) s0))).
 
 Lemma in_dinsupp_dunit (T : choiceType) (t : T) :
-  t \in dinsupp (dunit t : {distr T / R}).
-Proof. by rewrite in_dinsupp dunit1E eqxx oner_neq0. Qed.
+  t \in supp (pmf_ret t : R.-pmf T).
+Proof. by rewrite mem_supp pmf_retE eqxx oner_neq0. Qed.
 
 Lemma rel_complete_d (c : cmd) (P Q : assn) ps' :
   hl_ ps' P c Q -> (forall ps, derivable ps (cl_mgt ps') P c Q).
@@ -353,7 +356,7 @@ elim: c P Q => [ | | T x e | T gx ge | T x d | bs cb ihb rs
   apply: (H_Consequence
             (P2 := `[forall v in `[{d}] | m => Q m.[x <- v]]%A) (Q2 := Q)).
   + move=> m Pm; apply/asboolP => v vd; have H := Hhl m Pm; rewrite ssem_rndE in H.
-    apply: (H (m.[x <- v])); apply: dlet_dinsupp; first exact: vd.
+    apply: (H (m.[x <- v])); apply: pmf_bind_mem_supp; first exact: vd.
     exact: in_dinsupp_dunit.
   + by [].
   + exact: H_Random.
@@ -361,7 +364,7 @@ elim: c P Q => [ | | T x e | T gx ge | T x d | bs cb ihb rs
   apply: H_Block => m; apply: ihb => m' /andP[Pm /eqP ->] m'' m''in.
   have H := Hhl m Pm; rewrite ssem_blockE in H.
   apply: (H (mret m m'' rs)).
-  by apply: dlet_dinsupp; [exact: m''in | exact: in_dinsupp_dunit].
+  by apply: pmf_bind_mem_supp; [exact: m''in | exact: in_dinsupp_dunit].
 - (* if *)
   apply: H_If.
   + apply: ih1 => m /andP[Pm em]; have H := Hhl m Pm.
@@ -380,13 +383,13 @@ elim: c P Q => [ | | T x e | T gx ge | T x d | bs cb ihb rs
     apply/asboolP => t tin.
     have es' : esem e s by exact: es.
     apply: (HIs t); rewrite ssem_whileS // ssem_seqE.
-    by apply: dlet_dinsupp; [exact: s'in | exact: tin].
+    by apply: pmf_bind_mem_supp; [exact: s'in | exact: tin].
 - (* seq *)
-  pose R : assn := [pred s' | `[< exists2 m, P m & s' \in dinsupp (ssem_ ps' c1 m) >]].
+  pose R : assn := [pred s' | `[< exists2 m, P m & s' \in supp (ssem_ ps' c1 m) >]].
   apply: (H_Seq (Q := R)).
   + apply: ih2 => s' /asboolP[m Pm s'in] y yin.
     have H := Hhl m Pm; rewrite ssem_seqE in H.
-    by apply: (H y); apply: dlet_dinsupp; [exact: s'in | exact: yin].
+    by apply: (H y); apply: pmf_bind_mem_supp; [exact: s'in | exact: yin].
   + apply: ih1 => m Pm s' s'in; apply/asboolP; by exists m.
 - (* call *)
   apply: H_khl.
@@ -567,7 +570,7 @@ Lemma modll c mu m ps :   nocall c -> lossless predT c ->
   \P_[mu]         [pred m' | `[<eqon (predC (mod c)) m m'>] ] =
   \P_[dssem ps c mu] [pred m' | `[<eqon (predC (mod c)) m m'>] ].
 Proof.
-move=> hcall ll; rewrite pr_dlet pr_exp; apply/eq_exp => m' _.
+move=> hcall ll; rewrite pmf_prob_bind; apply/supp_eq_pmf_expectation => m' _.
 apply/esym; rewrite !inE; case/boolP: (X in (_ X)%:R) => /= /asboolP h.
 + pose P := [pred m' | `[< eqon (~ mod c)%A m m' >]]; suff: hl_ ps P c P.
   - by move=> Hr; rewrite (hl_ll Hr) ?ll //; apply/asboolP.
@@ -575,7 +578,7 @@ apply/esym; rewrite !inE; case/boolP: (X in (_ X)%:R) => /= /asboolP h.
   apply: (range_weaken (P1 := [pred m' | `[< eqon (~ mod c)%A m'' m' >]])).
   + by move=> m3 /asboolP eqm3; apply/asboolP; rewrite eqm''.
   by apply/mod_spec => //=; rewrite inE.
-+ rewrite (eq_in_pr (B := pred0)) ?pr_pred0 // => m''.
++ rewrite (supp_eq_pmf_prob (B := pred0)) ?pmf_prob_eq0 // => m''.
   move/mod_spec=> /(_ _ hcall (eqxx _)) => /asboolP eq_m'_m''.
   by apply/asboolPn => eq_m_m''; apply/h; rewrite eq_m'_m''.
 Qed.

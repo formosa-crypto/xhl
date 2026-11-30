@@ -5,7 +5,7 @@ From mathcomp           Require Import boot order.
 From mathcomp.algebra   Require Import algebra.
 From mathcomp.classical Require Import boolp.
 From mathcomp.reals     Require Import reals.
-From mathcomp.analysis  Require Import counting_distr.
+From mathcomp.analysis  Require Import subpmf.
 (* ----------------- *) Require Import inhabited notations.
 
 From Stdlib Require Import Eqdep_dec.
@@ -17,6 +17,7 @@ Unset Printing Implicit Defensive.
 Import GRing.Theory Num.Theory.
 
 Local Open Scope ring_scope.
+Local Open Scope subpmf_scope.
 
 (* -------------------------------------------------------------------- *)
 Declare Scope syn_scope.
@@ -36,7 +37,12 @@ Parameter R : realType.
 HB.instance Definition real_ihbType :=
   IsInhabited.Build R 0.
 
-Notation Distr T := {distr T%type / R}.
+Abbreviation Distr T := (R.-pmf T%type).
+
+Notation "f '<=1' g" := (forall x, f x <= g x)
+  (at level 70, no associativity).
+Notation "f '<=2' g" := (forall x y, f x y <= g x y)
+  (at level 70, no associativity).
 
 (* -------------------------------------------------------------------- *)
 (* A memory is split in two independent stores: a *local* one, read and
@@ -46,7 +52,7 @@ Notation Distr T := {distr T%type / R}.
  * store.  A block therefore enters with [mnew_] followed by one [mset_] per
  * declared local.  The stack of enclosing local stores is *not* held in the
  * memory: it is the recursion of the interpreter. *)
-HB.mixin Record isMemType (mident : eqType) M of Choice M := {
+HB.mixin Record isMemType (mident : eqType) M & Choice M := {
   mget_     : M -> forall (T : IhbType.type), mident -> T;
   mset_     : M -> forall (T : IhbType.type), mident -> T -> M;
   mgetg_    : M -> forall (T : IhbType.type), mident -> T;
@@ -202,10 +208,10 @@ Context {ident : eqType}.
 Inductive vars_r (T : IhbType.type) :=
 | Var of ident.
 
-Definition vars_of of phant ident := vars_r.
+Definition vars_of & phant ident := vars_r.
 End Vars.
 
-Notation vars_ ident := (vars_of (Phant ident)).
+Abbreviation vars_ ident := (vars_of (Phant ident)).
 
 (* -------------------------------------------------------------------- *)
 Section Syntax.
@@ -214,7 +220,7 @@ Section Syntax.
     {mem : memType ident}
     {fname : eqType}.
 
-Local Notation vars := (vars_ ident).
+Local Abbreviation vars := (vars_ ident).
 
 Definition vname {T} (v : vars T) :=
   let: Var name := v in name.
@@ -228,8 +234,8 @@ Inductive expr_ : Type -> Type :=
 | app_  {T U} of expr_ (T -> U) & expr_ T : expr_ U
 | gvar_ {T}   of vars T : expr_ T.
 
-Notation bexpr   := (expr_ bool).
-Notation dexpr T := (expr_ (Distr T)).
+Abbreviation bexpr   := (expr_ bool).
+Abbreviation dexpr T := (expr_ (Distr T)).
 
 Definition binding := {t : IhbType.type & (vars t * expr_ t)%type}.
 

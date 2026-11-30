@@ -5,7 +5,8 @@ From mathcomp           Require Import boot order.
 From mathcomp.algebra   Require Import algebra.
 From mathcomp.classical Require Import boolp classical_sets.
 From mathcomp.reals     Require Import reals constructive_ereal.
-From mathcomp.analysis  Require Import counting_distr esum.
+From mathcomp.analysis  Require Import subpmf esum.
+From mathcomp.classical Require Import unstable.
 (* ----------------- *) Require Import inhabited passn pwhile.
 
 Set Implicit Arguments.
@@ -17,6 +18,7 @@ Import GRing.Theory Num.Theory Order.Theory.
 Local Open Scope ring_scope.
 Local Open Scope syn_scope.
 Local Open Scope mem_scope.
+Local Open Scope subpmf_scope.
 
 Notation ROHS := (X in X <= _)%pattern.
 Notation LOHS := (X in _ <= X)%pattern.
@@ -24,7 +26,6 @@ Notation LOHS := (X in _ <= X)%pattern.
 Declare Scope sem_scope.
 
 (* -------------------------------------------------------------------- *)
-
 Lemma funext2 : forall {T U V : Type} (f g : T -> U -> V),
   (forall x y, f x y = g x y) -> f = g.
 Proof. by move=> T U V f g eq; apply/funext=> x; apply/funext. Qed.
@@ -33,81 +34,87 @@ Proof. by move=> T U V f g eq; apply/funext=> x; apply/funext. Qed.
 Section DistrRecast.
 Variables (T U V : choiceType) (f g : T -> Distr U) (mu nu : Distr T).
 
-Lemma dlet_null : \dlet_(i <- dnull) f i = dnull.
-Proof. apply /distr_eqP /dlet_null. Qed.
+Lemma dlet_null : \bind_(i <- pmf_zero) f i = pmf_zero.
+Proof. by apply/subpmf_eqP/pmf_bind_zero. Qed.
 
-Lemma dlet_unit x : \dlet_(i <- dunit x) f i = f x.
-Proof. by apply/distr_eqP/dlet_unit. Qed.
+Lemma dlet_unit x : \bind_(i <- pmf_ret x) f i = f x.
+Proof.  by apply/subpmf_eqP /pmf_ret_bind. Qed.
 
 Lemma dlet_if b :
-    \dlet_(t <- if b then mu else nu) f t
-  =  if b then \dlet_(t <- mu) f t else \dlet_(t <- nu) f t.
+    \bind_(t <- if b then mu else nu) f t
+  =  if b then \bind_(t <- mu) f t else \bind_(t <- nu) f t.
 Proof. by case:ifP. Qed.
 
 Lemma dlet_dlet (f1 : T -> Distr U) (f2 : U -> Distr V) :
-    \dlet_(x <- \dlet_(y <- mu) f1 y) f2 x
-  = \dlet_(y <- mu) \dlet_(x <- f1 y) f2 x.
-Proof. by apply/distr_eqP/dlet_dlet. Qed.
+    \bind_(x <- \bind_(y <- mu) f1 y) f2 x
+  = \bind_(y <- mu) \bind_(x <- f1 y) f2 x.
+Proof. by apply/subpmf_eqP/pmf_bind_pmf_bind. Qed.
 
 Lemma eq_in_dlet :
-  {in dinsupp mu, f =1 g} -> mu = nu ->
-  \dlet_(i <- mu) f i = \dlet_(i <- nu) g i.
+  {in supp mu, f =1 g} -> mu = nu ->
+  \bind_(i <- mu) f i = \bind_(i <- nu) g i.
 Proof.
-by move=> eqf <-; apply/distr_eqP/eq_in_dlet=>// x /eqf ->.
+by move=> eqf <-; apply/subpmf_eqP/supp_eq_pmf_bind=>// x /eqf ->.
 Qed.
 
 Lemma eq_dlim (fn gn : nat -> Distr T):
-  fn =1 gn -> \dlim_(n) fn n = \dlim_(n) gn n.
-Proof. by move=> eq_fg; apply/distr_eqP/eq_dlim=> ??; rewrite eq_fg. Qed.
+  fn =1 gn -> \lim_(n) fn n = \lim_(n) gn n.
+Proof. by move=> eq_fg; apply/subpmf_eqP/eq_pmf_lim=> ??; rewrite eq_fg. Qed.
 
 Lemma dlet_dmargin (f1 : T -> U) (g1 : U -> Distr V):
-       \dlet_(u <- dmargin f1 mu) g1 u = \dlet_(t <- mu) g1 (f1 t).
-Proof. apply /distr_eqP/dlet_dmargin. Qed.
+       \bind_(u <- pmf_margin f1 mu) g1 u = \bind_(t <- mu) g1 (f1 t).
+Proof. apply/subpmf_eqP/pmf_bind_margin. Qed.
 
 Lemma dmargin_dlet (f1 : U -> V) (g1 : T -> Distr U):
-       dmargin f1 (\dlet_(t <- mu) g1 t) = \dlet_(t <- mu) dmargin f1 (g1 t).
-Proof. apply /distr_eqP/dmargin_dlet. Qed.
+       pmf_margin f1 (\bind_(t <- mu) g1 t)
+     = \bind_(t <- mu) pmf_margin f1 (g1 t).
+Proof. apply/subpmf_eqP/pmf_margin_bind. Qed.
 
 Lemma dmargin_dunit (t : T) (f1 : T -> U):
-   @dmargin R _ _ f1 (dunit t) = dunit (f1 t).
-Proof. apply /distr_eqP/dmargin_dunit. Qed.
+   pmf_margin f1 (pmf_ret t) = pmf_ret (f1 t) :> Distr U.
+Proof. apply/subpmf_eqP/pmf_margin_ret. Qed.
 
-Lemma dlet_dunit_id : \dlet_(t <- mu) (dunit t) = mu :> Distr T.
-Proof. by apply/distr_eqP/dlet_dunit_id. Qed.
+Lemma dlet_dunit_id : \bind_(t <- mu) (pmf_ret t) = mu :> Distr T.
+Proof. by apply/subpmf_eqP/pmf_bind_ret. Qed.
 
 Lemma dlim_let (h : nat -> T -> Distr U) (d : Distr T) :
   (forall x n m, (n <= m)%N -> h n x <=1 h m x) ->
-    \dlim_(n) \dlet_(x <- d) (h n x) =
-      \dlet_(x <- d) \dlim_(n) (h n x).
-Proof. by move=> ?; apply/distr_eqP/dlim_let. Qed.
+    \lim_(n) \bind_(x <- d) (h n x) =
+      \bind_(x <- d) \lim_(n) (h n x).
+Proof. by move=> hh; apply/subpmf_eqP/(pmf_lim_bind hh). Qed.
 
-Lemma dlimC: \dlim_(_) mu = mu.
-Proof. by apply/distr_eqP/dlimC. Qed.
+Lemma dlimC: \lim_(_) mu = mu.
+Proof. by apply/subpmf_eqP/pmf_limC. Qed.
 
-Lemma dlim_dlim_com (h : nat -> nat -> {distr T / R})
+Lemma dlim_dlim_com (h : nat -> nat -> Distr T)
 (hmono1: (forall k n1 n2, (n1 <= n2)%N -> h n1 k <=1 h n2 k))
 (hmono2: (forall k n1 n2, (n1 <= n2)%N -> h k n1 <=1 h k n2)):
-  \dlim_(n) (\dlim_(m) h n m) = \dlim_(m) (\dlim_(n) h n m).
-Proof. apply /distr_eqP; exact: dlim_dlim_com. Qed.
+  \lim_(n) (\lim_(m) h n m) = \lim_(m) (\lim_(n) h n m).
+Proof. by apply/subpmf_eqP; exact: (pmf_lim_pmf_lim hmono1 hmono2). Qed.
 
 Lemma dlet_dlim_diag
   (d : nat -> Distr T) (h : nat -> T -> Distr U) :
   (forall n m, (n <= m)%N -> d n <=1 d m) ->
   (forall x n m, (n <= m)%N -> h n x <=1 h m x) ->
-  \dlet_(x <- \dlim_(n) d n) \dlim_(n) h n x =
-    \dlim_(n) \dlet_(x <- d n) h n x.
-Proof.  move => *; apply /distr_eqP; exact: dlet_dlim_diag. Qed.
+  \bind_(x <- \lim_(n) d n) \lim_(n) h n x =
+    \lim_(n) \bind_(x <- d n) h n x.
+Proof.
+move=> hd hh; apply/subpmf_eqP.
+apply: pmf_bind_pmf_lim_diag => // ????; exact: hd.
+Qed.
 
 End DistrRecast.
 
 (* -------------------------------------------------------------------- *)
 Section DLimRecast.
 Variables (T U : choiceType).
-Variables (f : nat -> {distr T / R}) (h : T -> {distr U / R}).
+Variables (f : nat -> Distr T) (h : T -> Distr U).
 
 Lemma dlet_lim : (forall n m, (n <= m)%N -> f n <=1 f m) ->
-  \dlet_(x <- \dlim_(n) f n) h x = \dlim_(n) \dlet_(x <- f n) h x.
-Proof. by move=> ?; apply/distr_eqP/dlet_lim /dhomo_dnd. Qed.
+  \bind_(x <- \lim_(n) f n) h x = \lim_(n) \bind_(x <- f n) h x.
+Proof.
+by move=> hf; apply/subpmf_eqP/pmf_bind_lim => ????; exact: hf.
+Qed.
 End DLimRecast.
 
 (* -------------------------------------------------------------------- *)
@@ -115,20 +122,20 @@ Section DProj.
 Context {T : choiceType} (mu : Distr (T * T)).
 
 Lemma dprojE s x :
-  dmargin (fst, snd)#s mu x =
+  pmf_margin (fst, snd)#s mu x =
     fine (esum [set: T] (fun y => EFin (mu ((x, y)#s, (y, x)#s)))).
-Proof. by case: s => /=; rewrite ?(dfstE, dsndE). Qed.
+Proof. by case: s => /=; rewrite ?(pmf1E, pmf2E). Qed.
 
 Lemma summable_proj s x1 :
   esummable [set: T] (fun x2 => EFin (mu ((x1, x2)#s, (x2, x1)#s))).
-Proof. by case: s => /=; [apply/summable_fst | apply/summable_snd]. Qed.
+Proof. by case: s => /=; [apply/esummable_fst | apply/esummable_snd]. Qed.
 End DProj.
 
 (* -------------------------------------------------------------------- *)
 Fixpoint ubn {A : choiceType} (f : A -> Distr A) (t : pred A) n := fun a =>
   if n is n.+1 return Distr A then
-    if t a then \dlet_(x <- f a) ubn f t n x else dunit a
-  else dnull.
+    if t a then \bind_(x <- f a) ubn f t n x else pmf_ret a
+  else pmf_zero.
 
 (* -------------------------------------------------------------------- *)
 Reserved Notation "m .[ x <- v ]"
@@ -167,7 +174,7 @@ Notation bexpr   := (expr bool).
 Notation dexpr T := (expr (Distr T)).
 
 Notation mdistr := (Distr cmem).
-Notation mnull  := (@dnull R cmem).
+Notation mnull  := (@pmf_zero R cmem).
 
 (* -------------------------------------------------------------------- *)
 Fixpoint esem {T : Type} (e : expr T) (m : cmem) : T :=
@@ -191,19 +198,19 @@ Definition mret (m m' : cmem) (rs : seq binding) : cmem :=
 Fixpoint ssem_aux (l: (Y * cmem) -> mdistr) (s : cmd) (m : cmem) : mdistr :=
   match s with
   | abort => mnull
-  | skip  => dunit m
+  | skip  => pmf_ret m
 
   | x <<- e =>
-      dunit (m.[x <- esem e m])
+      pmf_ret (m.[x <- esem e m])
 
   | gassign _ x e =>
-      dunit m.{x <- esem e m}
+      pmf_ret m.{x <- esem e m}
 
   | x <$- e =>
-      \dlet_(v <- esem e m) (dunit m.[x <- v])
+      \bind_(v <- esem e m) (pmf_ret m.[x <- v])
 
   | block bs c rs =>
-      \dlet_(m' <- ssem_aux l c (minit m bs)) dunit (mret m m' rs)
+      \bind_(m' <- ssem_aux l c (minit m bs)) pmf_ret (mret m m' rs)
 
   | If e then c1 else c2 =>
       match esem e m with
@@ -212,10 +219,10 @@ Fixpoint ssem_aux (l: (Y * cmem) -> mdistr) (s : cmd) (m : cmem) : mdistr :=
       end
 
   | While e Do c =>
-      dlim (fun n => ubn (ssem_aux l c) (esem e) n m)
+      \lim_(n) (ubn (ssem_aux l c) (esem e) n m)
 
   | seqc c1 c2 =>
-      \dlet_(m' <- ssem_aux l c1 m) (ssem_aux l c2 m')
+      \bind_(m' <- ssem_aux l c1 m) (ssem_aux l c2 m')
 
   | call n => l (n, m)
   end.
@@ -224,9 +231,9 @@ Fixpoint ubnf (ps: Y -> cmd) n :=
   fun (a: Y * cmem) =>
     if n is n.+1 return Distr cmem then
       ssem_aux (ubnf ps n) (ps (fst a)) (snd a)
-    else dnull.
+    else pmf_zero.
 
-Definition ssem_r s m := ssem_aux (fun l => dlim (fun n => ubnf ps n l)) s m.
+Definition ssem_r s m := ssem_aux (fun l => pmf_lim (fun n => ubnf ps n l)) s m.
 
 (* -------------------------------------------------------------------- *)
 Fact ssem_key : unit. Proof. by []. Qed.
@@ -251,15 +258,15 @@ Fixpoint whilen e c n :=
 Lemma ssem_abortE m : ssem abort m = mnull.
 Proof. by rewrite unlock. Qed.
 
-Lemma ssem_skipE m : ssem skip m = dunit m.
+Lemma ssem_skipE m : ssem skip m = pmf_ret m.
 Proof. by rewrite unlock. Qed.
 
 Lemma ssem_assnE {T} (x : vars T) (e : expr T) m :
-  ssem (x <<- e) m = dunit (m.[x <- esem e m]).
+  ssem (x <<- e) m = pmf_ret (m.[x <- esem e m]).
 Proof. by rewrite unlock. Qed.
 
 Lemma ssem_rndE {T} (x : vars T) (e : dexpr T) m :
-  ssem (x <$- e) m = \dlet_(v <- esem e m) (dunit m.[x <- v]).
+  ssem (x <$- e) m = \bind_(v <- esem e m) (pmf_ret m.[x <- v]).
 Proof. by rewrite unlock. Qed.
 
 Lemma ssem_ifE e c1 c2 m :
@@ -268,7 +275,7 @@ Lemma ssem_ifE e c1 c2 m :
 Proof. by rewrite unlock. Qed.
 
 Lemma ssem_seqE c1 c2 m :
-  ssem (c1 ;; c2) m = \dlet_(m' <- ssem c1 m) (ssem c2 m').
+  ssem (c1 ;; c2) m = \bind_(m' <- ssem c1 m) (ssem c2 m').
 Proof. by rewrite unlock. Qed.
 
 Lemma esem_varE {T : IhbType.type} (x : vars T) m :
@@ -290,16 +297,16 @@ Lemma esem_gvarE {T : IhbType.type} (x : vars T) m :
 Proof. by []. Qed.
 
 Lemma ssem_gassnE {T} (x : vars T) (e : expr T) m :
-  ssem (G x <<- e) m = dunit m.{x <- esem e m}.
+  ssem (G x <<- e) m = pmf_ret m.{x <- esem e m}.
 Proof. by rewrite unlock. Qed.
 
 Lemma ssem_blockE bs c rs m :
   ssem (Block bs Do c Return rs) m =
-    \dlet_(m' <- ssem c (minit m bs)) dunit (mret m m' rs).
+    \bind_(m' <- ssem c (minit m bs)) pmf_ret (mret m m' rs).
 Proof. by rewrite unlock. Qed.
 
 Lemma ssem_whileE e c m :
-  ssem (While e Do c) m = dlim (fun n => ssem (whilen e c n) m).
+  ssem (While e Do c) m = pmf_lim (fun n => ssem (whilen e c n) m).
 Proof.
 rewrite {1}unlock /=; apply/eq_dlim=> n /=.
 elim: n m => /= [|n ih] m; first by rewrite ssem_abortE.
@@ -309,11 +316,11 @@ by rewrite unlock.
 Qed.
 
 Lemma ssem_while_ubn e c m :
-  ssem (While e Do c) m = dlim (fun n => ubn (ssem c) (esem e) n m).
+  ssem (While e Do c) m = pmf_lim (fun n => ubn (ssem c) (esem e) n m).
 Proof. by rewrite unlock. Qed.
 
 Lemma ssem_callE f m :
-  ssem (call f) m = dlim (fun n => ubnf ps n (f,m)).
+  ssem (call f) m = pmf_lim (fun n => ubnf ps n (f,m)).
 Proof.
   by rewrite unlock.
 Qed.
@@ -371,8 +378,8 @@ Qed.
 (* -------------------------------------------------------------------- *)
 Lemma dlim_seql (C : nat -> cmd) (c : cmd) m :
      (forall m n p, (n <= p)%N -> ssem (C n) m <=1 ssem (C p) m)
-  -> \dlim_(n) (ssem (C n ;; c) m)
-   = \dlet_(m' <- \dlim_(n) ssem (C n) m) ssem c m'.
+  -> \lim_(n) (ssem (C n ;; c) m)
+   = \bind_(m' <- \lim_(n) ssem (C n) m) ssem c m'.
 Proof.
 move=> leC; rewrite dlet_lim.
 + by apply/leC.
@@ -381,16 +388,16 @@ Qed.
 
 Lemma dlim_seqr (C : nat -> cmd) (c : cmd) m :
      (forall m n p, (n <= p)%N -> ssem (C n) m <=1 ssem (C p) m)
-  -> \dlim_(n) (ssem (c ;; C n) m)
-   = \dlet_(m' <- ssem c m) \dlim_(n) (ssem (C n) m').
+  -> \lim_(n) (ssem (c ;; C n) m)
+   = \bind_(m' <- ssem c m) \lim_(n) (ssem (C n) m').
 Proof.
 move=> leC; rewrite -dlim_let //.
 by apply/eq_dlim => n; rewrite semE.
 Qed.
 
 Lemma dlim_ift (e : expr bool) (C : nat -> cmd) (c : cmd) m :
-    \dlim_(n) (ssem (If e then C n else c) m)
-  = if esem e m then \dlim_(n) ssem (C n) m else ssem c m.
+    \lim_(n) (ssem (If e then C n else c) m)
+  = if esem e m then \lim_(n) ssem (C n) m else ssem c m.
 Proof.
 pose F n := if esem e m then ssem (C n) m else ssem c m.
 rewrite -(@eq_dlim _ F) {}/F => [k |].
@@ -399,8 +406,8 @@ by case: ifPn => _; rewrite ?dlimC.
 Qed.
 
 Lemma dlim_iff (e : expr bool) (C : nat -> cmd) (c : cmd) m :
-    \dlim_(n) (ssem (If e then c else C n) m)
-  = if esem e m then ssem c m else \dlim_(n) ssem (C n) m.
+    \lim_(n) (ssem (If e then c else C n) m)
+  = if esem e m then ssem c m else \lim_(n) ssem (C n) m.
 Proof.
 pose F n := if esem e m then ssem c m else ssem (C n) m.
 rewrite -(@eq_dlim _ F) {}/F => [k|].
@@ -421,22 +428,22 @@ Proof. by rewrite /iterc iteropS. Qed.
 
 (* -------------------------------------------------------------------- *)
 Lemma homo_ssem (mu1 mu2 : Distr cmem) c :
-  mu1 <=1 mu2 -> \dlet_(m <- mu1) ssem c m <=1 \dlet_(m <- mu2) ssem c m.
-Proof. by move=> le_mu m; apply/le_dlet. Qed.
+  mu1 <=1 mu2 -> \bind_(m <- mu1) ssem c m <=1 \bind_(m <- mu2) ssem c m.
+Proof. by move=> le_mu m; apply/supp_le_pmf_bind2. Qed.
 
 Lemma sem_seq_le c1 c2 c1' c2' :
      ssem c1 <=2 ssem c1'
   -> ssem c2 <=2 ssem c2'
   -> ssem (c1 ;; c2) <=2 ssem (c1' ;; c2').
-Proof. by move=> le1 le2 m1 m2; rewrite !semE; apply/le_dlet. Qed.
+Proof. by move=> le1 le2 m1 m2; rewrite !semE; apply/supp_le_pmf_bind2. Qed.
 
 Lemma le_whilen (n : nat) (e : expr bool) (c : cmd) m m' :
   ssem (whilen e c n) m m' <= ssem (whilen e c n.+1) m m'.
 Proof.
 elim: n m m' => /= [|n ih] m m'.
-  by rewrite ssem_abortE dnullE ge0_mu.
+  by rewrite ssem_abortE pmf_zeroE subpmf_ge0.
 rewrite !ssem_ifE; case: (esem e m) => //.
-rewrite !ssem_seqE; apply/le_in_dlet.
+rewrite !ssem_seqE; apply/supp_le_pmf_bind.
 by move=> {m'} m _ m'; apply/ih.
 Qed.
 
@@ -453,12 +460,12 @@ Lemma unroll_while_w (e e' : expr bool) c m :
   -> ssem (While e Do c) m =
      ssem (IfT e' then c ;; While e Do c) m.
 Proof.
-move=> impe; apply/distr_eqP=> m'; rewrite !semE.
+move=> impe; apply/subpmf_eqP=> m'; rewrite !semE.
 case: ifPn => h; last by rewrite dlet_unit -semE.
-rewrite -dlim_bump /= -ssem_seqE dlim_ift.
+rewrite -pmf_lim_bump -ssem_seqE dlim_ift.
 rewrite dlim_seqr.
 + by apply/homo_whilen.
-rewrite impe // semE; apply/distr_eqP: m'.
+rewrite impe // semE; apply/subpmf_eqP: m'.
 by apply/eq_in_dlet=> // m' _; rewrite semE.
 Qed.
 
@@ -472,12 +479,12 @@ Lemma unroll_while_in (e : expr bool) c m :
   ssem (IfT e then (c ;; While e Do c)) m.
 Proof.
 rewrite unroll_while !semE; case: ifP => // h.
-rewrite dlet_unit semE; apply/distr_eqP=> m'.
-by rewrite -dlim_bump /= dlim_ift h semE.
+rewrite dlet_unit semE; apply/subpmf_eqP=> m'.
+by rewrite -pmf_lim_bump dlim_ift h semE.
 Qed.
 
 Lemma ssem_while0 (e : expr bool) c m : ~~ esem e m ->
-  ssem (While e Do c) m = dunit m.
+  ssem (While e Do c) m = pmf_ret m.
 Proof. by rewrite unroll_while_in !semE => /negbTE ->. Qed.
 
 Lemma ssem_whileS (e : expr bool) c m : esem e m ->
@@ -489,25 +496,25 @@ Lemma unrolls_while_w (e e' : expr bool) c m :
   -> ssem (While e Do c) m =
      ssem (While e' Do c;; While e Do c) m.
 Proof.
-move=> impe; apply/distr_eqP=> m'; apply/eqP.
+move=> impe; apply/subpmf_eqP=> m'; apply/eqP.
 rewrite eq_le andbC; apply/andP; split.
 + rewrite ssem_seqE (ssem_whileE e') dlet_lim.
   + apply/homo_whilen.
-  apply/leub_dlim => n {}m'; rewrite -ssem_seqE.
+  apply/leub_pmf_lim => n {}m'; rewrite -ssem_seqE.
   elim: n m m' => [|n ihn] m m' /=.
-    by rewrite !semE dlet_null; apply/lef_dnull.
+    by rewrite !semE dlet_null; apply/lef_pmf_zero.
   rewrite sem_ifseq ssem_ifE; case: ifPn => [/impe em|].
     by rewrite ssem_whileS // sem_seqA; apply/sem_seq_le.
   by rewrite 2!semE dlet_unit.
-+ rewrite ssem_whileE; apply/leub_dlim; move: {m'} m => [:a] m n m'.
++ rewrite ssem_whileE; apply/leub_pmf_lim; move: {m'} m => [:a] m n m'.
   case/asboolP: (esem e' m) => [|/negP]; last first.
   abstract: a n m m' => h; rewrite ssem_seqE (@ssem_while0 e') //.
-  rewrite dlet_unit semE; apply/dlim_ub=> {m'} k p le_kp m'.
-  by apply/homo_whilen.
+  rewrite dlet_unit semE; apply/pmf_lim_ub=> {m'} k p le_kp> m'.
+  exact: homo_whilen.
 elim: n m m' => [|n ihn] m m' h.
-  by rewrite ssem_abortE; apply/lef_dnull.
+  by rewrite ssem_abortE; apply/lef_pmf_zero.
 rewrite ssem_ifE impe // !ssem_seqE ssem_whileS //.
-rewrite ssem_seqE dlet_dlet; apply/le_in_dlet=> {h m'} m _ m'.
+rewrite ssem_seqE dlet_dlet; apply/supp_le_pmf_bind=> {h m'} m _ m'.
 rewrite -ssem_seqE; case/asboolP: (esem e' m) => [|/negP h].
   by move/ihn. by apply/a.
 Qed.
@@ -653,7 +660,7 @@ Lemma whilen_iterc n b c :
 Proof.
 rewrite ssem_iterop_iter; elim: n => [|n ihn] /=.
   rewrite seq_skip_l => m; rewrite !semE; case: ifP=> // _.
-  by rewrite bsemE; apply/distr_eqP=> m'; rewrite dletC dnullE mulr0.
+  by rewrite bsemE; apply/subpmf_eqP=> m'; rewrite pmf_bindC pmf_zeroE mulr0.
 rewrite -seqA -ihn /= => m; rewrite !semE; case: ifP => // bm.
 by rewrite dlet_unit !semE bm.
 Qed.
@@ -689,9 +696,9 @@ Lemma le_while {J: eqType} (e : expr bool) c1 c2 m (ps: (J -> cmd_ _ _ J)):
      (forall m, esem e m -> ssem_ ps c1 m <=1 ssem_ ps c2 m)
   -> ssem_ ps (While e Do c1) m <=1 ssem_ ps (While e Do c2) m.
 Proof.
-move=> lec m'; rewrite !semE; apply/le_dlim => n.
+move=> lec m'; rewrite !semE; apply/le_pmf_lim => n.
 elim: n m => //= n ihn m {}m'; rewrite !semE.
-by case: ifP => // hem; apply/le_dlet => {} m' //; apply: lec.
+by case: ifP => // hem; apply/supp_le_pmf_bind2 => {} m' //; apply: lec.
 Qed.
 
 (* -------------------------------------------------------------------- *)
@@ -700,47 +707,46 @@ Lemma xsplit_while {J: eqType} (e e1 e2 : expr bool) c (ps: (J -> cmd_ _ _ J)):
   -> (forall m, esem e m -> ~~ esem e1 m -> esem e2 m)
   -> (While e Do c) =C (While e Do (If e1 then c else While e2 Do c)); ps.
 Proof.
-move=> h1 h2 m; apply/distr_eqP => m'.
+move=> h1 h2 m; apply/subpmf_eqP => m'.
 rewrite (rwP eqP) eq_le -(rwP andP); split; last first.
-  rewrite semE; apply: leub_dlim => {m'} n m'.
-  elim: n m m' => /= [|n ihn] m m'; first by rewrite !semE lef_dnull.
+  rewrite semE; apply: leub_pmf_lim => {m'} n m'.
+  elim: n m m' => /= [|n ihn] m m'; first by rewrite !semE lef_pmf_zero.
   rewrite semE; case: ifP => hem; last first.
     by rewrite unroll_while_in ssem_ifE hem.
   rewrite if_seq ssem_ifE; case: ifPn => he1m.
-    by rewrite unroll_while_in ssem_ifE hem !ssem_seqE le_dlet.
-  by rewrite (unrolls_while_w _ _ h1) !ssem_seqE le_dlet.
-rewrite ssem_whileE; apply: leub_dlim => {m'} n m'.
-elim: n m m' => /= [|n ihn] m m'; first by rewrite !semE lef_dnull.
+    by rewrite unroll_while_in ssem_ifE hem !ssem_seqE supp_le_pmf_bind2.
+  by rewrite (unrolls_while_w _ _ h1) !ssem_seqE supp_le_pmf_bind2.
+rewrite ssem_whileE; apply: leub_pmf_lim => {m'} n m'.
+elim: n m m' => /= [|n ihn] m m'; first by rewrite !semE lef_pmf_zero.
 rewrite semE; case: ifP => hem; last first.
   by rewrite unroll_while_in ssem_ifE hem.
 rewrite unroll_while_in ssem_ifE hem 2![in X in _ <= X]semE.
-case: ifPn => he1m; first by rewrite !ssem_seqE le_dlet.
+case: ifPn => he1m; first by rewrite !ssem_seqE supp_le_pmf_bind2.
 rewrite unroll_while -!ssem_seqE -seqA 2![in X in _ <= X]semE.
-rewrite (h2 _ hem he1m) ssem_seqE le_dlet => // {m' hem he1m} m _ m'.
+rewrite (h2 _ hem he1m) ssem_seqE supp_le_pmf_bind2 => // {m' hem he1m} m _ m'.
 rewrite 2!semE dlet_lim.
 + by apply: homo_whilen.
-apply: (le_trans _ (dlim_ub n _ _)); last first.
-  move=> k1 k2 le_k1k2 {}m'; apply: le_dlet => //.
-  by move=> {}m'; apply: homo_whilen.
-elim: n m m' ihn => /= [|k ihk] m m' ihn; first by rewrite semE lef_dnull.
+apply: (le_trans _ (pmf_lim_ub n _ _)); last first.
+  move=> k1 k2 le_k1k2 ?; apply: supp_le_pmf_bind2 => // x; exact: homo_whilen.
+elim: n m m' ihn => [|k ihk] m m' ihn; first by rewrite semE lef_pmf_zero.
 rewrite !ssem_ifE; case: ifP => hem; last first.
   case: ifPn => [/h1|he2m]; first by rewrite hem.
   by rewrite -ssem_seqE seq_skip_l unroll_while_in ssem_ifE hem.
 case: ifPn => he2m; rewrite -!ssem_seqE.
-  rewrite -seqA 2!ssem_seqE le_dlet => // {m' hem he2m} m _ m'.
+  rewrite -seqA 2!ssem_seqE supp_le_pmf_bind2 => // {m' hem he2m} m _ m'.
   rewrite ssem_seqE; apply: ihk => {m'} m m'.
   by apply: (le_trans (le_whilen _ _ _ _ _)) => /=.
 rewrite seq_skip_l unroll_while_in ssem_ifE hem.
 rewrite 2![in X in _ <= X]semE; case: ifPn => [he1m|]; last first.
   by move/(h2 _ hem); rewrite (negbTE he2m).
-rewrite ssem_seqE le_dlet => // {m' hem he1m he2m} m _ m'.
+rewrite ssem_seqE supp_le_pmf_bind2 => // {m' hem he1m he2m} m _ m'.
 by apply: (le_trans (le_whilen _ _ _ _ _)).
 Qed.
 
 (* (* -------------------------------------------------------------------- *) *)
 Notation ssem   := (@ssem_ _ ident cmem).
 Notation mdistr := (Distr cmem).
-Notation mnull  := (@dnull R cmem).
+Notation mnull  := (@pmf_zero R cmem).
 
 Arguments ssem_ X Y cmem ps s%_S m%_M.
 Arguments esem X cmem T e%_X m%_M.
@@ -748,7 +754,7 @@ Arguments esem X cmem T e%_X m%_M.
 Notation "e `_ m" := (@esem _ _ _ e%X m%M) : sem_scope.
 
 (* -------------------------------------------------------------------- *)
-Definition dssem ps c mu := (\dlet_(m <- mu) ssem ps c m).
+Definition dssem ps c mu := (\bind_(m <- mu) ssem ps c m).
 
 Instance dsem_m ps : Proper (@eqcmd _ _ _ ps ==> eq ==> eq) (dssem ps).
 Proof. by move=> c1 c2 eqc /= mu _ <-; apply/eq_in_dlet. Qed.
@@ -756,18 +762,18 @@ Proof. by move=> c1 c2 eqc /= mu _ <-; apply/eq_in_dlet. Qed.
 (* -------------------------------------------------------------------- *)
 Lemma dssem_abortE ps mu : dssem ps abort mu = mnull.
 Proof.
-by apply/distr_eqP=> m; rewrite /dssem bsemE dletC dnullE mulr0.
+by apply/subpmf_eqP=> m; rewrite /dssem bsemE pmf_bindC pmf_zeroE mulr0.
 Qed.
 
 Lemma dssem_skipE ps mu : dssem ps skip mu = mu.
 Proof.
-by apply/distr_eqP=> m; rewrite /dssem bsemE dlet_dunit_id.
+by apply/subpmf_eqP=> m; rewrite /dssem bsemE dlet_dunit_id.
 Qed.
 
 Lemma dssem_seqE ps c1 c2 mu :
   dssem ps (c1 ;; c2) mu = dssem ps c2 (dssem ps c1 mu).
 Proof.
-by apply/distr_eqP=> m; rewrite /dssem bsemE dlet_dlet.
+by apply/subpmf_eqP=> m; rewrite /dssem bsemE dlet_dlet.
 Qed.
 
 (* -------------------------------------------------------------------- *)
@@ -789,7 +795,7 @@ Reserved Notation "m .[~2 x <- v ]"
 
 Notation rsem    := (@ssem_ _ rmem).
 Notation rmdistr := (Distr rmem).
-Notation rmnull  := (@dnull R rmem).
+Notation rmnull  := (@pmf_zero R rmem).
 
 Notation "m .[ x @ s <- v ]" := m.[x # s <- v].
 Notation "m .[~1 x <- v ]"   := m.[x @ '1 <- v].
@@ -840,7 +846,7 @@ Proof. by case: m0 m => a1 a2 [b1 b2]. Qed.
 (* Definition rps s (ps : nat -> cmd) := fun n => ircmd s (ps n). *)
 
 (* Lemma ssem_iE ps s c (m : rmem): rsem (rps s ps) (ircmd s c) m = *)
-(*   \dlet_(m' <- ssem ps c m#s) dunit ((m', m.1)#s, (m.2, m')#s)%M. *)
+(*   \bind_(m' <- ssem ps c m#s) pmf_ret ((m', m.1)#s, (m.2, m')#s)%M. *)
 (* Proof. *)
 (* elim: c m => [||T v e|T v e|e c1 Hc1 c2 Hc2|e c Hc|c1 Hc1 c2 Hc2| n ] [m1 m2]. *)
 (* + by rewrite !ssemE dlet_null. *)
@@ -862,11 +868,11 @@ Proof. by case: m0 m => a1 a2 [b1 b2]. Qed.
 (* Qed. *)
 
 (* Lemma ssem_1E (m : rmem) c : *)
-(*   rsem (c#'1) m = \dlet_(m1 <- ssem c m.1) (dunit (m1, m.2)). *)
+(*   rsem (c#'1) m = \bind_(m1 <- ssem c m.1) (pmf_ret (m1, m.2)). *)
 (* Proof. by apply ssem_iE. Qed. *)
 
 (* Lemma ssem_2E (m : rmem) c : *)
-(*   rsem (c#'2) m = \dlet_(m2 <- ssem c m.2) (dunit (m.1, m2)). *)
+(*   rsem (c#'2) m = \bind_(m2 <- ssem c m.2) (pmf_ret (m.1, m2)). *)
 (* Proof. by apply ssem_iE. Qed. *)
 
 (* -------------------------------------------------------------------- *)
@@ -884,14 +890,14 @@ Lemma le_ubn_body {A : choiceType} (f g : A -> Distr A) (t : pred A) n :
   f <=2 g -> ubn f t n <=2 ubn g t n.
 Proof.
 move=> le_fg; elim: n => [|n ih] a m' //=.
-by case: ifP => // _; apply/le_dlet => // x _; exact: ih.
+by case: ifP => // _; apply/supp_le_pmf_bind2 => // x _; exact: ih.
 Qed.
 
 Lemma le_ubn_n {A : choiceType} (f : A -> Distr A) (t : pred A) n :
   ubn f t n <=2 ubn f t n.+1.
 Proof.
-elim: n => [|n ih] a m' /=; first exact: lef_dnull.
-by case: ifP => // _; apply/le_in_dlet => // x _; exact: ih.
+elim: n => [|n ih] a m' /=; first exact: lef_pmf_zero.
+by case: ifP => // _; apply/supp_le_pmf_bind => // x _; exact: ih.
 Qed.
 
 Lemma homo_ubn_n {A : choiceType} (f : A -> Distr A) (t : pred A) n p :
@@ -905,24 +911,24 @@ Qed.
 (* -------------------------------------------------------------------- *)
 Lemma mono_ssem_aux
   {X Y : eqType} {cmem: memType X}
-  (l l' : (Y * cmem) -> {distr cmem / R}) c  (m : cmem) :
+  (l l' : (Y * cmem) -> Distr cmem) c  (m : cmem) :
   (forall x, l x <=1 l' x) -> ssem_aux l c m <=1 ssem_aux l' c m.
 Proof.
 move=> le_ll'; elim: c m =>
   [||T x e|???|T x e|? c ih ?|e c1 ih1 c2 ih2|e c ih|c1 ih1 c2 ih2|f] m m' //=.
-- by apply/le_dlet => [|m0 _]; [exact: ih | by []].
+- by apply/supp_le_pmf_bind2 => [|m0 _]; [exact: ih | by []].
 - by case: ifP => _; [exact: ih1 | exact: ih2].
 - have hb : ssem_aux l c <=2 ssem_aux l' c by move=> a a'; exact: ih.
-  apply/leub_dlim => n m0.
+  apply/leub_pmf_lim => n m0.
   apply: (le_trans (@le_ubn_body _ _ _ (esem e) n hb m m0)).
-  by apply/dlim_ub => n1 n2 hle; exact: homo_ubn_n.
-by apply/le_dlet => [|x _]; [exact: ih1 | exact: ih2].
+  by apply/pmf_lim_ub => n1 n2 hle ?; exact: homo_ubn_n.
+by apply/supp_le_pmf_bind2 => [|x _]; [exact: ih1 | exact: ih2].
 Qed.
 
 Lemma mono_ubnf {X Y : eqType} {cmem: memType X} {ps : Y -> (@cmd_  X cmem Y)} n :
   ubnf ps n <=2 ubnf ps n.+1.
 Proof.
-elim: n => [|n ih] [f m'] m /=; first exact: lef_dnull.
+elim: n => [|n ih] [f m'] m /=; first exact: lef_pmf_zero.
 by apply/mono_ssem_aux => x; exact: ih.
 Qed.
 
@@ -941,7 +947,7 @@ Definition psi := Y -> (@cmd_ X mem Y).
 
 Lemma dlim_whilen n e c0 (ps':psi) s:
   ssem_aux (ubnf ps' n) (While e Do c0) s =
-    \dlim_(n0) ssem_aux (ubnf ps' n) (whilen e c0 n0) s.
+    \lim_(n0) ssem_aux (ubnf ps' n) (whilen e c0 n0) s.
 Proof.
 rewrite /=.
 apply: eq_dlim => n0.
@@ -950,17 +956,17 @@ case: (`[{e}] s) => //=.
 apply: eq_in_dlet; [by move=> s' _; rewrite IHn0 | by []].
 Qed.
 
-Lemma le_whilen_aux (l : (Y * mem) -> {distr mem / R}) n e c m m' :
+Lemma le_whilen_aux (l : (Y * mem) -> Distr mem) n e c m m' :
   ssem_aux l (whilen e c n) m m' <= ssem_aux l (whilen e c n.+1) m m'.
 Proof.
 elim: n m m' => /= [|n ih] m m'.
-  by rewrite dnullE ge0_mu.
+  by rewrite pmf_zeroE subpmf_ge0.
 case: (esem e m) => //.
-apply/le_in_dlet.
+apply/supp_le_pmf_bind.
 by move=> {m'} m _ m'; apply/ih.
 Qed.
 
-Lemma hmono_whilen (l  : (Y * mem) -> {distr mem / R})
+Lemma hmono_whilen (l  : (Y * mem) -> Distr mem)
   e c m n p :
   (n <= p)%N ->
   ssem_aux l (whilen e c n) m <=1  ssem_aux l (whilen e c p) m.
@@ -970,9 +976,9 @@ rewrite leq_eqVlt => /orP[/eqP->//|]; rewrite ltnS => le_np m'.
 by apply/(le_trans (ih _ le_np m'))/le_whilen_aux.
 Qed.
 
-Lemma ssem_dlim_ubnf (ps' : psi) c s:
+Lemma ssem_pmf_lim_ubnf (ps' : psi) c s:
   ssem_ ps' c s =
-  \dlim_(n) ssem_aux (ubnf ps' n) c s.
+  \lim_(n) ssem_aux (ubnf ps' n) c s.
 Proof.
   move : s.
   elim c.
@@ -1019,16 +1025,16 @@ Qed.
 Lemma ssem_call_eq (ps0 : psi) f s:
   ssem_ ps0 (call f) s = ssem_ ps0 (ps0 f) s.
 Proof.
-rewrite [LHS]semE  [RHS]ssem_dlim_ubnf.
-transitivity (\dlim_(n) ubnf ps0 n.+1 (f, s)).
-  by apply/distr_eqP => x; rewrite (dlim_bump (fun n => ubnf ps0 n (f, s))).
+rewrite [LHS]semE  [RHS]ssem_pmf_lim_ubnf.
+transitivity (\lim_(n) ubnf ps0 n.+1 (f, s)).
+  by apply/subpmf_eqP => x; rewrite (pmf_lim_bump (fun n => ubnf ps0 n (f, s))).
 by apply: eq_dlim => n /=.
 Qed.
 
 Lemma while_true_null s :
-  dnull = \dlim_(n) ubn [eta dunit (T:=mem)] xpredT n s.
+  pmf_zero = \lim_(n) ubn [eta pmf_ret (T:=mem)] xpredT n s.
 Proof.
-  rewrite -(dlimC dnull).
+  rewrite -(dlimC pmf_zero).
   apply eq_dlim => n0.
   elim n0 => //=.
   move => n1 h.
@@ -1036,10 +1042,10 @@ Proof.
 Qed.
 
 Lemma ssem_loop_while (ps' : psi) s:
-  ssem_ ps' (While true%:S Do skip) s = dnull.
+  ssem_ ps' (While true%:S Do skip) s = pmf_zero.
 Proof.
   rewrite semE //=.
-  rewrite (eq_dlim (gn := fun _ => dnull)); last first. by rewrite dlimC.
+  rewrite (eq_dlim (gn := fun _ => pmf_zero)); last first. by rewrite dlimC.
   move=> k /=.
   elim k => [|{}k IHk] //=.
   +   by rewrite semE.
@@ -1105,20 +1111,20 @@ Definition k_inliner_ps2 n ps := fun p => k_inliner2 n (ps p) ps.
 Definition false_ps : @psi X Y mem  := (fun _ => while (cst_ true) skip).
 
 Lemma ubnf_dnull n p s:
-  (ubnf false_ps) n (p, s) = dnull.
+  (ubnf false_ps) n (p, s) = pmf_zero.
 Proof.
 case n => [|{}n] //=.
-rewrite (eq_dlim (gn := fun _ => dnull)); last first. by rewrite dlimC.
+rewrite (eq_dlim (gn := fun _ => pmf_zero)); last first. by rewrite dlimC.
 move=> k /=.
 elim k => [|{}k IHk] //=.
 by rewrite dlet_unit IHk.
 Qed.
 
 Lemma ssem_false_ps p s :
-  ssem_ false_ps (call p) s = dnull.
+  ssem_ false_ps (call p) s = pmf_zero.
 Proof.
 rewrite semE.
-rewrite (eq_dlim (gn := fun _ => dnull)); last first. by rewrite dlimC.
+rewrite (eq_dlim (gn := fun _ => pmf_zero)); last first. by rewrite dlimC.
 move => n.
 exact: ubnf_dnull.
 Qed.
@@ -1226,7 +1232,7 @@ Qed.
 
 Lemma ssem_ubnf_dnull (ps' : psi) c n s:
  ssem_aux (ubnf ps' n) c s =
-   ssem_aux (fun _ => dnull) (k_inliner2 n c ps') s.
+   ssem_aux (fun _ => pmf_zero) (k_inliner2 n c ps') s.
 Proof.
   move : c s.
   elim n => [//=|n0 h c].
@@ -1256,7 +1262,7 @@ Proof.
 Qed.
 
 Lemma ubnf_ssem  c s:
-  ssem_aux (fun _ => dnull) c s =
+  ssem_aux (fun _ => pmf_zero) c s =
   ssem_ false_ps c s.
 Proof.
   move :s.
@@ -1291,7 +1297,7 @@ Proof.
     + by rewrite hc1.
   + move => f s //=.
     rewrite semE.
-    rewrite -(dlimC dnull).
+    rewrite -(dlimC pmf_zero).
     apply eq_dlim => n0.
     case : n0 => //= ?.
     by rewrite -while_true_null.
@@ -1425,18 +1431,16 @@ elim: m => [|m IH] c s.
     by rewrite inliner_inliner_ps_ssem.
 Qed.
 
-
 Lemma ssem_aux_ssem_ ps n c s : ssem_aux (ubnf ps n) c s = ssem_ (k_inliner_ps1 n ps) c s.
 Proof.
 by rewrite ssem_ubnf_dnull ubnf_ssem
        (inliner_false_ps_ssem _ _ _ _ ps) inliner_inliner_ps_ssem.
 Qed.
 
-
 Lemma dlim_inliner_ssem (ps' : psi) c s:
-  \dlim_(n) ssem_ (k_inliner_ps1 n ps') c s =  ssem_ ps' c s.
+  \lim_(n) ssem_ (k_inliner_ps1 n ps') c s =  ssem_ ps' c s.
 Proof.
-  rewrite ssem_dlim_ubnf.
+  rewrite ssem_pmf_lim_ubnf.
   apply: eq_dlim.
   + by move => ?; rewrite ssem_aux_ssem_.
 Qed.
