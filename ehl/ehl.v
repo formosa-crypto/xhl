@@ -2,8 +2,10 @@
 From HB                 Require Import structures.
 From mathcomp           Require Import boot order algebra.
 From mathcomp.classical Require Import boolp.
+From mathcomp.classical Require Import unstable.
 From mathcomp.reals     Require Import reals constructive_ereal.
-From mathcomp.analysis  Require Import esum ereal counting_distr.
+From mathcomp.analysis  Require Import esum ereal subpmf
+  probability_measure random_variable.
 From mathcomp           Require finmap.
 From xhl.pwhile         Require Import notations inhabited pwhile psemantic range.
 From xhl.prhl           Require Import prhl.
@@ -14,11 +16,11 @@ Import GRing.Theory Order.Theory Num.Theory.
 Local Open Scope syn_scope.
 Local Open Scope mem_scope.
 Local Open Scope sem_scope.
-
 Local Open Scope ereal_dual_scope.
 
-#[local] Open Scope order_scope.
-#[local] Open Scope ring_scope.
+Local Open Scope subpmf_scope.
+Local Open Scope order_scope.
+Local Open Scope ring_scope.
 
 (* -------------------------------------------------------------------- *)
 
@@ -53,7 +55,7 @@ Inductive derivable : psi -> phi -> cond -> cmd -> cond -> Prop :=
     derivable ps cl (fun m => f (m.{x <- `[{e}] m})) (G x <<- e) f
 | H_Random : forall {T : IhbType.type} x (d:expr_ X mem (Distr T))  f cl ps,
     let g m :=
-      espe (\dlet_(v <- `[{d}] m) (dunit m.[x <- v])) f
+      \E_(\bind_(v <- `[{d}] m) (pmf_ret m.[x <- v])) [f]
     in
     derivable ps cl g (x <$- d) f
 | H_Block : forall f g bs c rs cl ps,
@@ -74,14 +76,12 @@ Inductive derivable : psi -> phi -> cond -> cmd -> cond -> Prop :=
     derivable ps cl h d g -> derivable ps cl f c h -> derivable ps cl f (c;;d) g
 | H_Consequence : forall f' g' f g (c : cmd) cl ps,
     derivable ps cl f' c g' ->
-    (forall m mu,  espe mu g' <= f' m -> espe mu g <= f m)%E ->
+    (forall m (mu: _.-pmf _),  \E_(mu) [g'] <= f' m -> \E_(mu) [g] <= f m)%E ->
     derivable ps cl f c g
 | H_khl : forall P Q c cl ps,
     derivable2 ps cl P c (fun _ _ => Q) -> derivable ps cl P c Q
 with derivable2 : psi -> phi -> cond -> cmd -> cond2 -> Prop :=
 | H_hl: forall P Q c cl ps,
-    (* (forall m mu m', (0 <= Q m mu m')%E) -> *)
-    (* cond2_mono Q -> *)
     (forall s0, derivable ps cl (bound P s0) c (fun s => Q s0 ((ssem_ ps c s0 s)%:E) s)) ->
     derivable2 ps cl P c Q
 | H_call : forall cl (f:Y) ps,
@@ -93,8 +93,8 @@ with derivable2 : psi -> phi -> cond -> cmd -> cond2 -> Prop :=
     derivable2 ps' cl' P c Q
 | H_adapt : forall (P1 P2 : cond) (Q1 Q2 : cond2) c cl ps,
     derivable2 ps cl P2 c Q2 ->
-    (forall m mu,  espe mu (fun m' => Q2 m ((mu m')%:E) m') <= P2 m ->
-              espe mu (fun m' => Q1 m ((mu m')%:E) m') <= P1 m)%E ->
+    (forall m (mu: _ .-pmf _),  \E_(mu) [fun m' => Q2 m ((mu m')%:E) m'] <= P2 m ->
+              \E_(mu) [fun m' => Q1 m ((mu m')%:E) m'] <= P1 m)%E ->
     derivable2 ps cl P1 c Q1.
 
 Scheme derivable_min := Minimality for derivable Sort Prop
@@ -116,7 +116,7 @@ Notation kehl   := (kehl_ ps).
 Lemma ehl_skip f g :
   (forall m, (g m <= f m)%E) ->
   ehl f skip g.
-Proof. by move => h m; rewrite ssemE eexp_dunit. Qed.
+Proof. by move => h m; rewrite ssemE expectation_pmf_ret. Qed.
 
 (* -------------------------------------------------------------------- *)
 
@@ -125,9 +125,9 @@ Lemma ehl_abort f g :
   ehl f abort g.
 Proof.
 move => h m.
-rewrite ssem_abortE /espe.
+rewrite ssem_abortE expectation_pmfE.
 rewrite (eq_esum _ _ (fun _ => 0)).
-- by move => x; rewrite dnullE mule0.
+- by move => x; rewrite pmf_zeroE mule0.
 - by rewrite esum0.
 Qed.
 
@@ -135,15 +135,15 @@ Qed.
 
 Lemma ehl_seq_m (m:mem) f g h c1 c2:
   (forall m : mem, 0 <= g m)%E ->
-  (espe (ssem_ ps c1 m) h <= f m)%E ->
-  (forall m : mem, espe (ssem_ ps c2 m) g <= h m)%E ->
-  (espe(\dlet_(m' <- ssem_ ps c1 m) ssem_ ps c2 m') g <= f m)%E.
+  (\E_(ssem_ ps c1 m) [h] <= f m)%E ->
+  (forall m : mem, \E_(ssem_ ps c2 m) [g] <= h m)%E ->
+  (\E_(\bind_(m' <- ssem_ ps c1 m) ssem_ ps c2 m') [g] <= f m)%E.
 Proof.
 move => Hg h1 h2.
-rewrite eexp_dlet //.
-apply: (@le_trans _ _ (espe (ssem_ ps c1 m) h)); last exact: h1.
-rewrite /espe; apply: le_esum => x ?; apply: lee_wpmul2r.
-+ by apply: lee_tofin; apply: ge0_mu.
+rewrite expectation_pmf_bind //.
+apply: (@le_trans _ _ (\E_(ssem_ ps c1 m) [h])); last exact: h1.
+rewrite !expectation_pmfE; apply: le_esum => x ?; apply: lee_wpmul2r.
++ by apply: lee_tofin; apply: subpmf_ge0.
 + exact: h2.
 Qed.
 
@@ -160,13 +160,13 @@ Qed.
 
 Lemma ehl_assign {T : IhbType.type} f x (e : expr_ X mem T) :
   ehl (fun m => f m.[x <- `[{e}] m]) (x <<- e) f.
-Proof. by  move => m; rewrite ssemE eexp_dunit. Qed.
+Proof. by  move => m; rewrite ssemE expectation_pmf_ret. Qed.
 
 (* -------------------------------------------------------------------- *)
 
 Lemma ehl_gassign {T : IhbType.type} f x (e : expr_ X mem T) :
   ehl (fun m => f (m.{x <- `[{e}] m})) (G x <<- e) f.
-Proof. by move => m; rewrite ssem_gassnE eexp_dunit. Qed.
+Proof. by move => m; rewrite ssem_gassnE expectation_pmf_ret. Qed.
 
 (* -------------------------------------------------------------------- *)
 
@@ -184,7 +184,7 @@ Qed.
 
 Lemma ehl_random {T : IhbType.type} f x (d:expr_ X mem (Distr T)) :
   let g m :=
-    espe (\dlet_(v <- `[{d}] m) (dunit m.[x <- v])) f
+    \E_(\bind_(v <- `[{d}] m) (pmf_ret m.[x <- v])) [f]
   in
   ehl g (x <$- d) f.
 Proof. by move => g m; rewrite ssemE. Qed.
@@ -206,7 +206,6 @@ case h: (`[{e}] m).
 Qed.
 
 (* -------------------------------------------------------------------- *)
-
 Lemma ehl_while (e:expr_ X mem bool) c f :
   (forall m, 0 <= f m)%E ->
   ehl (lift (esem e) f) c f ->
@@ -216,14 +215,18 @@ move => Hf.
 have Hpos : forall m : mem, (0%R <= (if ~~ `[{e}] m then f m else +oo))%E.
 + move => m;  case (`[{e}] m) => //=. exact: le0y.
 rewrite /lift => Hi m.
-rewrite ssemE /espe.
-apply: (esum_dlim_r (dhomo_dnd (homo_whilen e c m)) Hpos) => n.
+rewrite ssemE expectation_pmfE.
+apply: (esum_pmf_lim_r _ Hpos).
+  by move => ???? ; exact: (homo_whilen e c m).
+move => n.
 move : m.
-elim : n => /=.
-+ by apply ehl_abort.
-+  move => n Hi'.
+elim : n => //=.
++ move => ?; rewrite -expectation_pmfE.
+  by apply ehl_abort.
++  move => n Hi'?; rewrite -expectation_pmfE.
    apply ehl_if => //=.
-   + by apply: (ehl_seq _ _ f).
+   + apply: (ehl_seq _ _ f) => //= ?.
+     by rewrite expectation_pmfE.
    + by apply ehl_skip.
 Qed.
 
@@ -231,7 +234,7 @@ Qed.
 
 Lemma ehl_conseq c f g f' g':
   ehl f' c g' ->
-  (forall m d,  espe d g' <= f' m -> espe d g <= f m)%E ->
+  (forall m (d: _ .-pmf _),  \E_(d) [g'] <= f' m -> \E_(d) [g] <= f m)%E ->
   ehl f c g.
 Proof. move => h' hc m. by apply hc. Qed.
 
@@ -239,8 +242,8 @@ Proof. move => h' hc m. by apply hc. Qed.
 
 Lemma kehl_conseq c f f' (g g' : cond2):
   kehl f' c g' ->
-  (forall m d,  espe d (fun m' => g' m ((d m')%:E) m') <= f' m ->
-           espe d (fun m' => g m ((d m')%:E) m') <= f m)%E ->
+  (forall m (d: _ .-pmf _),  \E_(d) [fun m' => g' m ((d m')%:E) m'] <= f' m ->
+           \E_(d) [fun m' => g m ((d m')%:E) m'] <= f m)%E ->
   kehl f c g.
 Proof. by move => h' hc m; apply hc. Qed.
 
@@ -266,19 +269,17 @@ Lemma recursive_proc (ps': psi) (cl' : phi) :
   (forall p, kehl_ ps' (get_pre (cl' p)) (call p)  (get_post (cl' p))).
 Proof.
   rewrite /cl_cond2_independent /cond2_independent.
-  move => hcl h p s.
-  rewrite /espe {2}ssem_dlim_ubnf.
-  apply esum_dlim_r.
-  + move => ????.
-    apply mono_ssem_aux.
-    by apply homo_ubnf.
-  + move => m. exact: post_pos.
+  move => hcl h p s /=.
+  rewrite expectation_pmfE {2}ssem_pmf_lim_ubnf.
+  apply esum_pmf_lim_r.
+  + by move => ????; exact : homo_ubnf.
+  + by move => m; exact: post_pos.
   move => n; rewrite ssem_aux_ssem_.
   under eq_esum do rewrite (hcl p _ 0%E).
   move : s p.
   elim : n => [| n Hn].
   + move => ??. rewrite ssem_false_ps.
-    under eq_esum do  rewrite dnullE mule0.
+    under eq_esum do  rewrite pmf_zeroE mule0.
     rewrite esum1 //.
     exact: pre_pos.
   move => s p.
@@ -286,8 +287,9 @@ Proof.
   rewrite /hoare_triple_proc_ctx in h.
   rewrite /hoare_triple_ctx in h.
   under eq_esum => i do rewrite (hcl p _ (EFin (ssem_ (k_inliner_ps1 n ps') (ps' p) s i))).
+  rewrite -expectation_pmfE.
   apply: h => // p0 s0.
-  rewrite /espe.
+  rewrite expectation_pmfE.
   under eq_esum do rewrite (hcl p0 _ 0%E).
   by apply: Hn.
 Qed.
@@ -406,23 +408,23 @@ Notation cmd := (@cmd ident ident cmem).
 Lemma espe_coupling (ν : Distr (cmem * cmem)) (g g':(@ehl_stmt.cond _ cmem)) :
   (forall m, 0 <= g m)%E ->
   (forall m, 0 <= g' m)%E ->
-  (forall p, p \in dinsupp ν -> (g p.2 <= g' p.1)%E) ->
-  (espe (dsnd ν) g <= espe (dfst ν) g')%E.
+  (forall p, p \in supp ν -> (g p.2 <= g' p.1)%E) ->
+  (\E_(pmf2 ν) [g] <= \E_(pmf1 ν) [g'])%E.
 Proof.
 move => Hg Hg' Hpw.
-rewrite eexp_dlet //.
-rewrite {1}/espe.
+rewrite expectation_pmf_bind //.
+rewrite {1}expectation_pmfE.
 rewrite (eq_esum _ _ (fun p => g p.2 * EFin (ν p))%E).
-+ by move => ??; rewrite eexp_dunit.
-rewrite [espe (dfst ν) g'] eexp_dlet //.
-rewrite {1}/espe.
++ by move => ??; rewrite expectation_pmf_ret.
+rewrite [\E_(pmf1 ν) [g']] expectation_pmf_bind //.
+rewrite {1}expectation_pmfE.
 rewrite (eq_esum _
-           (fun x => espe (dunit (T:=cmem) x.1) g' * EFin (ν x))%E
+           (fun x => \E_(pmf_ret (T:=cmem) x.1) [g'] * EFin (ν x))%E
            (fun p => g' p.1 * EFin (ν p))%E).
-+ by move => ??; rewrite eexp_dunit.
-rewrite /espe; apply: le_esum => p _.
-case/boolP: (p \in dinsupp ν) => [hp | /dinsuppPn hp].
-+ apply: lee_wpmul2r; first by apply: lee_tofin; apply: ge0_mu.
++ by move => ??; rewrite expectation_pmf_ret.
+apply: le_esum => p _.
+case/boolP: (p \in supp ν) => [hp | /memNsuppP hp].
++ apply: lee_wpmul2r; first by apply: lee_tofin; apply: subpmf_ge0.
   exact: Hpw _ hp.
 + by rewrite hp !mule0.
 Qed.
@@ -441,9 +443,9 @@ have [m' Hm'] := H1 m.
 have [Hle HP] := Hm'.
 have [ν [Hfst Hsnd] Hrange] := prhlw Hr HP.
 rewrite -Hsnd.
-have Hpw : forall p, p \in dinsupp ν -> (g p.2 <= g' p.1)%E.
+have Hpw : forall p, p \in supp ν -> (g p.2 <= g' p.1)%E.
 { by move => [m1 m2] /Hrange /H2. }
-apply: (@le_trans _ _ (espe (dfst ν) g')).
+apply: (@le_trans _ _ (\E_(pmf1 ν) [g'])).
 - exact: (espe_coupling ν g g' Hg Hg' Hpw).
   rewrite Hfst.
   apply: (@le_trans _ _ (f' m')); first exact: (He m').

@@ -7,7 +7,7 @@ From mathcomp.classical Require Import cardinality fsbigop.
 From mathcomp.finmap    Require Import finmap.
 From mathcomp.reals     Require Import reals.
 From mathcomp.classical Require Import filter.
-From mathcomp.analysis  Require Import esum counting_distr ereal.
+From mathcomp.analysis  Require Import esum subpmf ereal.
 From mathcomp.analysis  Require Import sequences normedtype topology.
                         Require Import misc.
 
@@ -20,6 +20,7 @@ Import GRing.Theory Num.Theory Order.Theory.
 Import numFieldNormedType.Exports.
 
 Local Open Scope ring_scope.
+Local Open Scope subpmf_scope.
 
 Section RSum.
 Context {R : realType} {T : choiceType}.
@@ -162,41 +163,41 @@ rewrite adde0 esum_fset // ; first by move=> i _; rewrite lee_fin.
 by rewrite fsbig_finite // (perm_big r pr) sumEFin.
 Qed.
 
-Lemma le1_rsum {R : realType} {T : choiceType} (mu : {distr T / R}) :
+Lemma le1_rsum {R : realType} {T : choiceType} (mu : R.-pmf T) :
   rsum mu <= 1.
 Proof.
-by rewrite -lee_fin (rsumE (summable_mu mu)); exact: le1_mu.
+by rewrite -lee_fin rsumE// ;exact: subpmf_sum_le1.
 Qed.
 
 Lemma prE_rsum {R : realType} {T : choiceType}
-    (mu : {distr T / R}) (E : pred T) :
+    (mu : R.-pmf T) (E : pred T) :
   \P_[mu] E = rsum (fun x => (E x)%:R * mu x).
 Proof. by []. Qed.
 
 Lemma dfstE_rsum {R : realType} {T U : choiceType}
-    (mu : {distr (T * U)%type / R}) x :
-  dfst mu x = rsum (fun y => mu (x, y)).
-Proof. by rewrite dfstE. Qed.
+    (mu : R.-pmf (T * U)%type) x :
+  pmf1 mu x = rsum (fun y => mu (x, y)).
+Proof. by rewrite pmf1E. Qed.
 
 Lemma dsndE_rsum {R : realType} {T U : choiceType}
-    (mu : {distr (T * U)%type / R}) y :
-  dsnd mu y = rsum (fun x => mu (x, y)).
-Proof. by rewrite dsndE. Qed.
+    (mu : R.-pmf (T * U)%type) y :
+  pmf2 mu y = rsum (fun x => mu (x, y)).
+Proof. by rewrite pmf2E. Qed.
 
 Lemma dfstE_fin {R : realType} {T U : finType}
-    (mu : {distr (T * U)%type / R}) x :
-  dfst mu x = \sum_y mu (x, y).
+    (mu : R.-pmf (T * U)%type) x :
+  pmf1 mu x = \sum_y mu (x, y).
 Proof.
-have -> : dfst mu x = rsum (fun y => mu (x, y)) by rewrite dfstE.
-by rewrite rsum_fin // => ?; exact: ge0_mu.
+have -> : pmf1 mu x = rsum (fun y => mu (x, y)) by rewrite pmf1E.
+by rewrite rsum_fin //.
 Qed.
 
 Lemma dsndE_fin {R : realType} {T U : finType}
-    (mu : {distr (T * U)%type / R}) y :
-  dsnd mu y = \sum_x mu (x, y).
+    (mu : R.-pmf (T * U)%type) y :
+  pmf2 mu y = \sum_x mu (x, y).
 Proof.
-have -> : dsnd mu y = rsum (fun x => mu (x, y)) by rewrite dsndE.
-by rewrite rsum_fin // => ?; exact: ge0_mu.
+have -> : pmf2 mu y = rsum (fun x => mu (x, y)) by rewrite pmf2E.
+by rewrite rsum_fin //.
 Qed.
 
 Lemma rsum_image {R : realType} {T U : choiceType} (g : U -> T) (f : T -> R) :

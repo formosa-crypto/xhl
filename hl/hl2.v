@@ -2,8 +2,9 @@
 From mathcomp           Require Import boot order.
 From mathcomp.algebra   Require Import algebra.
 From mathcomp.classical Require Import boolp.
+From mathcomp.classical Require Import unstable.
 From mathcomp.reals     Require Import reals.
-From mathcomp.analysis  Require Import counting_distr.
+From mathcomp.analysis  Require Import subpmf.
 From xhl.pwhile Require Import notations inhabited pwhile psemantic passn range.
 From xhl.hl     Require Import hl_stmt.
 
@@ -18,6 +19,7 @@ Local Open Scope ring_scope.
 Local Open Scope syn_scope.
 Local Open Scope sem_scope.
 Local Open Scope mem_scope.
+Local Open Scope subpmf_scope.
 
 Section hl.
    Context {X Y : eqType} {mem : memType X}.
@@ -247,15 +249,15 @@ Lemma valid_cl_to_n cl : valid_cl cl -> forall n, valid_cl_n n cl.
 Proof.
 move=> Hv n f m pf.
 have Hlim := Hv f m pf; rewrite ssem_callE in Hlim.
-apply: (range_le (nu := \dlim_(k) ubnf ps k (f, m))) => //.
-by apply: dlim_ub => k1 k2 le; exact: (homo_ubnf le (f, m)).
+apply: (range_le (nu := \lim_(k) ubnf ps k (f, m))) => //.
+apply: pmf_lim_ub => ????; exact :homo_ubnf.
 Qed.
 
 Theorem ahl_to_hl cl P c Q :
   (forall n, valid_cl_n n cl -> ahl (ubnf ps n) P c Q) ->
   valid_cl cl -> hl_ ps P c Q.
 Proof.
-move => H Hv m Pm; rewrite ssem_dlim_ubnf; apply: range_dlim => n.
+move => H Hv m Pm; rewrite ssem_pmf_lim_ubnf; apply: range_dlim => n.
  have Hvn : valid_cl_n n cl := @valid_cl_to_n cl Hv n.
 by apply: H.
 Qed.
@@ -275,7 +277,7 @@ Theorem akhl_to_khl cl P c Q :
   (forall n, valid_cl_n n cl -> akhl (ubnf ps n) P c Q) ->
   valid_cl cl -> khl_ ps P c Q.
 Proof.
-move => H Hv m Pm; rewrite ssem_dlim_ubnf; apply: range_dlim => n.
+move => H Hv m Pm; rewrite ssem_pmf_lim_ubnf; apply: range_dlim => n.
  have Hvn : valid_cl_n n cl := @valid_cl_to_n cl Hv n.
 by apply: H.
 Qed.
@@ -298,11 +300,11 @@ Context (ps: psi).
 
 (* Most-general procedure contract *)
 Definition cl_mgt : phi :=
-  fun f => (xpredT, (fun s0 s => s \in dinsupp (ssem_ ps (ps f) s0))).
+  fun f => (xpredT, (fun s0 s => s \in supp (ssem_ ps (ps f) s0))).
 
 Lemma in_dinsupp_dunit (T : choiceType) (t : T) :
-  t \in dinsupp (dunit t : {distr T / R}).
-Proof. by rewrite in_dinsupp dunit1E eqxx oner_neq0. Qed.
+  t \in supp (pmf_ret t : R.-pmf T).
+Proof. by rewrite mem_supp pmf_retE eqxx oner_neq0. Qed.
 
 Lemma rel_complete_d (c : cmd) (P Q : assn) :
   hl_ ps P c Q -> derivable ps cl_mgt P c Q.
@@ -331,7 +333,7 @@ elim: c P Q => [ | | T x e | T gx ge | T x d | bs cb ihb rs
   apply: (H_Consequence
             (P2 := `[forall v in `[{d}] | m => Q m.[x <- v]]%A) (Q2 := Q)).
   + move=> m Pm; apply/asboolP => v vd; have H := Hhl m Pm; rewrite ssem_rndE in H.
-    apply: (H (m.[x <- v])); apply: dlet_dinsupp; first exact: vd.
+    apply: (H (m.[x <- v])); apply: pmf_bind_mem_supp; first exact: vd.
     exact: in_dinsupp_dunit.
   + by [].
   + exact: H_Random.
@@ -339,7 +341,7 @@ elim: c P Q => [ | | T x e | T gx ge | T x d | bs cb ihb rs
   apply: H_Block => m; apply: ihb => m' /andP[Pm /eqP ->] m'' m''in.
   have H := Hhl m Pm; rewrite ssem_blockE in H.
   apply: (H (mret m m'' rs)).
-  by apply: dlet_dinsupp; [exact: m''in | exact: in_dinsupp_dunit].
+  by apply: pmf_bind_mem_supp; [exact: m''in | exact: in_dinsupp_dunit].
 - (* if *)
   apply: H_If.
   + apply: ih1 => m /andP[Pm em]; have H := Hhl m Pm.
@@ -358,13 +360,13 @@ elim: c P Q => [ | | T x e | T gx ge | T x d | bs cb ihb rs
     apply/asboolP => t tin.
     have es' : esem e s by exact: es.
     apply: (HIs t); rewrite ssem_whileS // ssem_seqE.
-    by apply: dlet_dinsupp; [exact: s'in | exact: tin].
+    by apply: pmf_bind_mem_supp; [exact: s'in | exact: tin].
 - (* seq *)
-  pose R : assn := [pred s' | `[< exists2 m, P m & s' \in dinsupp (ssem_ ps c1 m) >]].
+  pose R : assn := [pred s' | `[< exists2 m, P m & s' \in supp (ssem_ ps c1 m) >]].
   apply: (H_Seq (Q := R)).
   + apply: ih2 => s' /asboolP[m Pm s'in] y yin.
     have H := Hhl m Pm; rewrite ssem_seqE in H.
-    by apply: (H y); apply: dlet_dinsupp; [exact: s'in | exact: yin].
+    by apply: (H y); apply: pmf_bind_mem_supp; [exact: s'in | exact: yin].
   + apply: ih1 => m Pm s' s'in; apply/asboolP; by exists m.
 - (* call *)
   apply: H_khl.

@@ -2,9 +2,10 @@
 (* ----------------- *) Require Import Setoid Morphisms.
 From mathcomp           Require Import boot order.
 From mathcomp.algebra   Require Import algebra.
+From mathcomp.classical  Require Import unstable.
 From mathcomp.classical Require Import boolp.
 From mathcomp.reals     Require Import reals constructive_ereal.
-From mathcomp.analysis  Require Import esum counting_distr.
+From mathcomp.analysis  Require Import esum subpmf.
 From xhl.pwhile         Require Import notations inhabited pwhile psemantic passn range.
 From xhl                Require Import misc.
 
@@ -19,6 +20,7 @@ Local Open Scope ring_scope.
 Local Open Scope syn_scope.
 Local Open Scope sem_scope.
 Local Open Scope mem_scope.
+Local Open Scope subpmf_scope.
 
 (* -------------------------------------------------------------------- *)
 Implicit Types P Q S I : assn.
@@ -133,7 +135,7 @@ Inductive derivable : psi -> phi -> assn -> cmd -> assn -> bd -> R -> Prop :=
     derivable ps cl (fun m => Q m.[x <- `[{e}] m]) (x <<- e) Q '= 1
 | H_Random : forall {T : IhbType.type} x (e:dexpr T) (Q : assn) d ps cl,
     let P m :=
-      \P_[\dlet_(v <- `[{e}] m) (dunit m.[x <- v])] Q == d
+      \P_[\bind_(v <- `[{e}] m) (pmf_ret m.[x <- v])] Q == d
     in
     derivable ps cl P (x <$- e) Q '= d
 | H_If : forall  P (e : bexpr) c1 c2 Q r d ps cl,
@@ -218,11 +220,11 @@ Notation kphl   := (kphl_ ps).
 
 (* -------------------------------------------------------------------- *)
 Lemma phl_skip P : phl P skip P '= 1.
-Proof. by move=> m Pm /=; rewrite ssemE pr_dunit Pm. Qed.
+Proof. by move=> m Pm /=; rewrite ssemE pmf_prob_ret Pm. Qed.
 
 (* -------------------------------------------------------------------- *)
 Lemma phl_abort : phl predT abort pred0 '= 0.
-Proof. by move=> m _ /=; rewrite !ssemE pr_pred0. Qed.
+Proof. by move=> m _ /=; rewrite !ssemE pmf_prob_pred0. Qed.
 
 (* -------------------------------------------------------------------- *)
 Lemma phl_conseq_eq P P' Q c d :
@@ -241,7 +243,7 @@ Lemma phl_conseq_le P P' Q Q' c d d' :
 Proof.
 move=> leP leQ + ih m Pm => /(le_trans _); apply.
 apply/(le_trans _ (ih m _))/leP => //.
-by apply/le_in_pr => m' _; apply/leQ.
+by apply/le_mem_pmf_prob => m' _; apply/leQ.
 Qed.
 
 (* -------------------------------------------------------------------- *)
@@ -253,7 +255,7 @@ Lemma phl_conseq_ge P P' Q Q' c d d' :
   -> phl P  c Q  '>= d.
 Proof.
 move=> leP leQ led + m Pm => /(_ m (leP _ Pm)) /= ih.
-apply/(le_trans led)/(le_trans ih)/le_in_pr.
+apply/(le_trans led)/(le_trans ih)/le_mem_pmf_prob.
 by move=> m' _; apply/leQ.
 Qed.
 
@@ -277,19 +279,19 @@ Qed.
 
 (* -------------------------------------------------------------------- *)
 Lemma phl_ge0 P c Q : phl P c Q '>= 0.
-Proof. by move=> m _ /=; apply/ge0_pr. Qed.
+Proof. by move=> m _ /=; apply/pmf_prob_ge0. Qed.
 
 (* -------------------------------------------------------------------- *)
 Lemma phl_le1 P c Q : phl P c Q '<= 1.
-Proof. by move=> m _ /=; apply/le1_pr. Qed.
+Proof. by move=> m _ /=; apply/pmf_prob_le1. Qed.
 
 (* -------------------------------------------------------------------- *)
-Lemma has_esp_pr P Q c1 c2 m: \E?_[ssem_ ps c1 m] (fun x : cmem => \P_[ssem_ ps c2 x] Q).
+Lemma has_esp_pr P Q c1 c2 m: pmf_esummable (ssem_ ps c1 m) (fun x : cmem => \P_[ssem_ ps c2 x] Q).
 Proof.
-  apply bounded_has_exp.
+  apply bounded_pmf_esummable.
   exists 1. move => ?; rewrite ger0_norm.
-  + exact: ge0_pr.
-  by exact: le1_pr.
+  + exact: pmf_prob_ge0.
+  by exact: pmf_prob_le1.
 Qed.
 
 Lemma phl_seq_eq R P Q c1 c2 dR dNR dRQ dNRQ d :
@@ -301,32 +303,32 @@ Lemma phl_seq_eq R P Q c1 c2 dR dNR dRQ dNRQ d :
 
   -> phl P (c1 ;; c2) Q '= d.
 Proof.
-move=> -> PR PNR RQ NRQ m Pm /=; rewrite ssemE pr_dlet.
-apply/eqP; rewrite (exp_split R); first by apply: has_esp_pr.
+move=> -> PR PNR RQ NRQ m Pm /=; rewrite ssemE pmf_prob_bind.
+apply/eqP; rewrite (pmf_expectation_split R); first by apply: has_esp_pr.
 have [/= /eqP-> /eqP->] := (PR _ Pm, PNR _ Pm); congr (_ + _).
 - case: (dR =P 0) => [->|/eqP nz_dR]; first by rewrite !mul0r.
   congr (_ * _). rewrite espcE; first by apply: has_esp_pr.
-  rewrite -(@eq_exp _ _ _ (fun=> dRQ)).
-  - move=> m'; rewrite dinsupp_restr => /andP [_ Rm'].
+  rewrite -(@supp_eq_pmf_expectation _ _ _ (fun=> dRQ)).
+  - move=> m'; rewrite supp_pmf_restr => /andP [_ Rm'].
     by apply/esym/eqP ; apply: (RQ m' Rm').
-    by rewrite exp_cst mass_drestr  mulrAC divff ?mul1r // (eqP (PR m Pm)).
+    by rewrite pmf_expectation_cst mass_drestr  mulrAC divff ?mul1r // (eqP (PR m Pm)).
 - case: (dNR =P 0) => [->|/eqP nz_dNR]; first by rewrite !mul0r.
   congr (_ * _); rewrite espcE; first by apply: has_esp_pr.
-  rewrite -(@eq_exp _ _ _ (fun=> dNRQ)).
-  - move=> m'; rewrite dinsupp_restr => /andP[_ Rm'].
+  rewrite -(@supp_eq_pmf_expectation _ _ _ (fun=> dNRQ)).
+  - move=> m'; rewrite supp_pmf_restr => /andP[_ Rm'].
     by apply/esym/eqP; apply: (NRQ m' Rm').
-  by rewrite exp_cst mass_drestr mulrAC divff ?mul1r // (eqP (PNR m Pm)).
+  by rewrite pmf_expectation_cst mass_drestr mulrAC divff ?mul1r // (eqP (PNR m Pm)).
 Qed.
 
 (* -------------------------------------------------------------------- *)
 Lemma phl_assgn {T : IhbType.type} Q x (e : expr T) :
   phl (fun m => Q m.[x <- `[{e}] m]) (x <<- e) Q '= 1.
-Proof. by move=> m Qm /=; rewrite !ssemE pr_dunit Qm. Qed.
+Proof. by move=> m Qm /=; rewrite !ssemE pmf_prob_ret Qm. Qed.
 
 (* -------------------------------------------------------------------- *)
 Lemma phl_rnd {T : IhbType.type} Q x (e : dexpr T) d :
   let P m :=
-    \P_[\dlet_(v <- `[{e}] m) (dunit m.[x <- v])] Q == d
+    \P_[\bind_(v <- `[{e}] m) (pmf_ret m.[x <- v])] Q == d
   in phl P (x <$- e) Q '= d.
 Proof. by move=> P m Pm /=; rewrite !ssemE; apply: Pm. Qed.
 
@@ -362,20 +364,21 @@ Definition hoare_triple_proc_ctx_l (cl : phi) (ps_init: ident -> (@cmd_ ident cm
 (* ----------------  This would go in distr.v  ------------------------ *)
 
 Lemma pr_dnull {T : choiceType} (E : pred T) :
-  \P_[(dnull : {distr T / R})] E = 0.
+  \P_[(pmf_zero : R.-pmf T )] E = 0.
 Proof.
-rewrite /pr (eq_esum _ _ (fun _ => 0%E)).
-- by move=> x; rewrite /= dnullE mulr0.
+rewrite /pmf_prob (eq_esum _ _ (fun _ => 0%E)).
+- by move=> x; rewrite /= pmf_zeroE mulr0.
 - by rewrite esum0.
 Qed.
 
-Lemma sum_dlim_r_r (f : nat -> {distr cmem / R}) (E : pred cmem) (r : R) :
+Lemma sum_dlim_r_r (f : nat -> R.-pmf cmem) (E : pred cmem) (r : R) :
   (forall n m : nat, (n <= m)%N -> forall x : cmem, f n x <= f m x) ->
   (forall n : nat, \P_[f n] E <= r) ->
-  \P_[\dlim_(n) f n] E <= r.
+  \P_[\lim_(n) f n] E <= r.
 Proof.
 move=> hmono h; rewrite -lee_fin prE.
-apply: (esum_dlim_r_r (dhomo_dnd hmono)).
+apply: (esum_pmf_lim_r_r).
+- move => ????; exact: hmono.
 - by move=> ?; exact: ler0n.
 - by move=> n; rewrite -prE lee_fin; exact: h.
 Qed.
@@ -391,7 +394,7 @@ Lemma recursive_proc_l ps' cl' :
           (get_r (cl' p))).
 Proof.
 move=> H h p s hP /=.
-rewrite ssem_dlim_ubnf; apply: sum_dlim_r_r.
+rewrite ssem_pmf_lim_ubnf; apply: sum_dlim_r_r.
 + by move=> ????; apply: mono_ssem_aux; apply: homo_ubnf.
 move => n; rewrite ssem_aux_ssem_.
 elim : n p s hP => [|n Hn] p s hP.
@@ -476,7 +479,7 @@ apply: derivable_mut.
 + (* H_adapt *)
   move=> ????????? leP leQ + ? ih Hv m Pm => /(le_trans _) ; apply.
 apply/(le_trans _ (ih Hv m _))/leP => //.
-by apply/le_in_pr => m' _; apply/leQ.
+by apply/le_mem_pmf_prob => m' _; apply/leQ.
 Qed.
 
 Corollary hoare_sound0 P c Q ps r d:

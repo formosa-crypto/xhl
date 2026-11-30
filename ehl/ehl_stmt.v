@@ -1,22 +1,30 @@
-From HB Require Import structures.
-From mathcomp Require Import boot order algebra.
+From HB                 Require Import structures.
+From mathcomp           Require Import boot order algebra.
+From mathcomp           Require  finmap.
 From mathcomp.classical Require Import boolp.
 From mathcomp.reals     Require Import reals constructive_ereal.
-From mathcomp.analysis Require Import esum ereal counting_distr.
-From mathcomp    Require  finmap.
-From xhl.pwhile Require Import notations inhabited pwhile psemantic range.
+From mathcomp.analysis  Require Import esum ereal subpmf
+  probability_measure random_variable.
+From xhl.pwhile         Require Import notations inhabited pwhile psemantic range.
 
 Import GRing.Theory Order.Theory Num.Theory.
 
 Local Open Scope syn_scope.
 Local Open Scope mem_scope.
 Local Open Scope ereal_dual_scope.
+Local Open Scope ereal_scope.
+Local Open Scope subpmf_scope.
 
 #[local] Open Scope order_scope.
 #[local] Open Scope ring_scope.
 
 (* -------------------------------------------------------------------- *)
 
+Reserved Notation "\E_ mu [ f ]" (at level 2, format "\E_ mu  [ f ]").
+
+Notation "\E_( mu ) [ f ]" := ('E_(measure_of_pmf mu)[f]).
+
+(* -------------------------------------------------------------------- *)
 Section ehl.
 Context {X Y : eqType} {mem : memType X}.
 
@@ -33,15 +41,14 @@ Definition psi := Y -> cmd.
 
 Implicit Types  (f g h : cond).
 
-Definition ehl_ (ps:psi) f c g :=
-  forall m : mem, (espe (ssem_ ps c m) g <= f m)%E.
+Definition ehl_ (ps:psi) f c g := forall m : mem, (\E_(ssem_ ps c m) [g] <= f m)%E.
 
 (* -------------------------------------------------------------------- *)
 (* Generic eHoare triple                                                *)
 (* -------------------------------------------------------------------- *)
 
 Definition kehl_ (ps:psi) f c (g: cond2) :=
-  forall m : mem, (espe (ssem_ ps c m) (fun m' => g m ((ssem_ ps c m m')%:E) m') <= f m)%E.
+  forall m : mem, (\E_(ssem_ ps c m) [fun m' => g m ((ssem_ ps c m m')%:E) m'] <= f m)%E.
 
 Definition bound {T : choiceType} (g : T -> \bar R) m0 m :=
   if (m == m0) then (g m) else +oo%E.
@@ -64,22 +71,19 @@ Lemma ehl_kehl ps P c Q :
 Proof.  by split; move => h m; apply h. Qed.
 
 (* -------------------------------------------------------------------- *)
-(* Collapsing a block's [dlet]/[dunit].  Shared by ehl.v and ehl2.v; it
- * is an equality, not an inequality, because the completeness proof in
- * ehl2.v reads it in the other direction. *)
+
 Lemma espe_dlet_ret (mu : Distr mem) (g : cond) m rs :
   (forall m, (0 <= g m)%E) ->
-  espe (\dlet_(m' <- mu) dunit (mret m m' rs)) g
-    = espe mu (fun m'' => g (mret m m'' rs)).
+  \E_(\bind_(m' <- mu) pmf_ret (mret m m' rs)) [g]
+    = \E_(mu) [fun m'' => g (mret m m'' rs)].
 Proof.
-move=> Hg; rewrite eexp_dlet //.
-by apply: eexp_eq => x; rewrite eexp_dunit.
+  move=> Hg; rewrite expectation_pmf_bind //=.
+  by apply /expectation_eq => ?; rewrite expectation_pmf_ret.
 Qed.
 
 (* -------------------------------------------------------------------- *)
 (* Procedire contract                                                   *)
 (* -------------------------------------------------------------------- *)
-
 Definition clause : Type := cond * cond2.
 
 Definition get_pre (an:clause) :=
@@ -119,7 +123,6 @@ Definition cl_post_pos (cl: phi) :=
 (* -------------------------------------------------------------------- *)
 (* Lift boolean condition to extended reals                             *)
 (* -------------------------------------------------------------------- *)
-
 Definition lift (b: mem -> bool) f (m: mem) : \bar pwhile.R :=
   match (b m) with
   | true => (f m)

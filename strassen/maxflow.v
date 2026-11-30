@@ -39,7 +39,7 @@ Notation "↓ x" := (Vertex (inr x)) (at level 2).
 Notation "⊤"   := (Vertex (inl true )) (at level 0).
 Notation "⊥"   := (Vertex (inl false)) (at level 0).
 
-Local Notation edge T := (vertex T * vertex T)%type.
+Local Abbreviation edge T := (vertex T * vertex T)%type.
 
 (* -------------------------------------------------------------------- *)
 Section MaxFlow.
@@ -530,7 +530,7 @@ Qed.
 End AugmentingPath.
 
 (* -------------------------------------------------------------------- *)
-Notation cut T := (pred T) (only parsing).
+Abbreviation cut T := (pred T) (only parsing).
 
 Section CutDef.
 Context {T : finType} (C : cut T).
@@ -635,8 +635,8 @@ End WeakMaxFlowMinCut.
 Section MaxFlowMinCut.
 Context {T : finType} (g : {network T}).
 
-Local Notation nv := #|{: vertex T}|.
-Local Notation ne := #|{: edge T}|.
+Local Abbreviation nv := #|{: vertex T}|.
+Local Abbreviation ne := #|{: edge T}|.
 
 (* -------------------------------------------------------------------- *)
 Let eswap (e : edge T) : edge T := (e.2, e.1).
