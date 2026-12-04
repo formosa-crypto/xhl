@@ -1,10 +1,15 @@
 (* -------------------------------------------------------------------- *)
 From HB                 Require Import structures.
-From mathcomp           Require Import all_boot all_order.
-From mathcomp.algebra   Require Import all_algebra.
-From mathcomp.classical Require Import boolp.
+From mathcomp           Require Import boot order.
+From mathcomp.algebra   Require Import algebra.
+From mathcomp.classical Require Import boolp classical_sets.
+From mathcomp.classical Require Import cardinality fsbigop.
+From mathcomp.finmap    Require Import finmap.
 From mathcomp.reals     Require Import reals.
-From mathcomp.experimental_reals Require Import realseq realsum distr discrete.
+From mathcomp.classical Require Import filter.
+From mathcomp.analysis  Require Import esum subpmf ereal.
+From mathcomp.analysis  Require Import sequences normedtype topology.
+From mathcomp.classical Require Import unstable.
 
 Set Implicit Arguments.
 Unset Strict Implicit.
@@ -12,8 +17,10 @@ Unset Printing Implicit Defensive.
 Unset SsrOldRewriteGoalsOrder.
 
 Import GRing.Theory Num.Theory Order.Theory.
+Import numFieldNormedType.Exports.
 
 Local Open Scope ring_scope.
+Local Open Scope subpmf_scope.
 
 (* -------------------------------------------------------------------- *)
 Local Notation "← x" := (inl x) (at level 2).
@@ -188,12 +195,13 @@ Section SpanP.
     reflect
       (exists μ, x = \sum_i μ i *: tnth X i)
       (x \in <<X>>%VS).
-  Proof. apply: (iffP idP) => /=.
-         + move/coord_span => ->; exists (fun i => coord X i x).
-                                  by apply/eq_bigr=> /= i _; rewrite (tnth_nth 0).
-                                  + case=> μ ->; rewrite span_def big_tuple; apply/memv_sumP => /=.
-                                    exists (fun i => μ i *: tnth X i) => // i _.
-                                    by apply/vlineP; exists (μ i).
+  Proof.
+    apply: (iffP idP) => /=.
+    + move/coord_span => ->; exists (fun i => coord X i x).
+     by apply/eq_bigr=> /= i _; rewrite (tnth_nth 0).
+    + case=> μ ->; rewrite span_def big_tuple; apply/memv_sumP => /=.
+      exists (fun i => μ i *: tnth X i) => // i _.
+      by apply/vlineP; exists (μ i).
   Qed.
 End SpanP.
 
@@ -214,28 +222,42 @@ End FreeSub.
 
 (* -------------------------------------------------------------------- *)
 Section PR.
-  Context {R : realType}.
+Context {R : realType}.
 
-  (* -------------------------------------------------------------------- *)
-  Lemma pr_finE {T : finType} (d : {distr T / R}) (E : pred T) :
-    \P_[d] E = \sum_i (E i)%:R * d i :> R.
-  Proof.
-    rewrite /pr psum_fin; apply/eq_bigr => t _.
-    by rewrite ger0_norm // mulr_ge0 // ler0n.
-  Qed.
+Lemma sum_eq_set {T: finType} : forall F : T -> \bar R,
+  (\sum_(i \in [set: T]) F i = \sum_(i : T) F i)%E.
+Proof.
+  move=> F; rewrite fsbig_finite//=.
+  apply: perm_big; apply: uniq_perm.
+    - exact: fset_uniq.
+    - exact: index_enum_uniq.
+    - by move=> i; rewrite mem_index_enum in_fset_set //= in_setT.
+Qed.
 
-  (* -------------------------------------------------------------------- *)
-  Lemma eqr_in_pr {T : choiceType} (mu1 mu2 : {distr T / R}) E :
-    {in E, mu1 =1 mu2} -> \P_[mu1] E = \P_[mu2] E.
-  Proof.
-    move=> h; apply/eq_psum=> x; case/boolP: (E x) => hE.
-    + by rewrite !mul1r h. + by rewrite !mul0r.
-  Qed.
+Lemma pr_finE {T : finType} (d : R.-pmf T) (E : pred T) :
+  \P_[d] E = \sum_i (E i)%:R * d i :> R.
+Proof.
+  rewrite /pmf_prob (esum_fset finite_finset).
+  - by move=> i _; rewrite lee_fin; apply: mulr_ge0.
+  rewrite sum_eq_set.
+  under eq_bigr do rewrite /=.
+  by rewrite sumEFin.
+Qed.
 
-  (* -------------------------------------------------------------------- *)
-  Lemma eqr_pr {T : choiceType} (mu1 mu2 : {distr T / R}) E :
-    mu1 =1 mu2 -> \P_[mu1] E = \P_[mu2] E.
-  Proof. by move=> eq; apply/eqr_in_pr. Qed.
+Lemma eqr_in_pr {T : choiceType} (mu1 mu2 :  R.-pmf T) E :
+  {in E, mu1 =1 mu2} -> \P_[mu1] E = \P_[mu2] E.
+Proof.
+  move=> h; rewrite /pmf_prob; congr fine.
+  apply/eq_esum => x _ /=.
+  case/boolP: (E x) => hE.
+  + by rewrite !mul1r h.
+  + by rewrite !mul0r.
+Qed.
+
+(* -------------------------------------------------------------------- *)
+Lemma eqr_pr {T : choiceType} (mu1 mu2 : R.-pmf T) E :
+  mu1 =1 mu2 -> \P_[mu1] E = \P_[mu2] E.
+Proof. by move=> eq; apply/eqr_in_pr. Qed.
 End PR.
 
 (* -------------------------------------------------------------------- *)
@@ -457,62 +479,207 @@ Proof.
 Qed.
 
 (* -------------------------------------------------------------------- *)
-Lemma pr_drestr {R : realType} {T : choiceType} (mu : {distr T / R}) D E :
-  \P_[drestr D mu] E = \P_[mu] [predI D & E].
+Lemma pmf_prob_pmf_restr {R : realType} {T : choiceType} (mu : R.-pmf T) D E :
+  \P_[pmf_restr D mu] E = \P_[mu] [predI D & E].
 Proof.
-  rewrite /pr; apply/eq_psum => x /=; rewrite drestrE /in_mem /=.
+  rewrite /pmf_prob; congr fine.
+  apply/eq_esum => x; rewrite pmf_restrE /in_mem /=.
   by case: (D x); case: (E x); rewrite !Monoid.simpm.
 Qed.
 
 (* -------------------------------------------------------------------- *)
-Lemma summable_option {R : realType} {T : choiceType} (S : option T -> R) :
-  summable (fun x => S (Some x)) <-> summable S.
-Proof. split.
-+ case/summable_seqP => M ge0_M leM; apply/summable_seqP => /=.
-  exists (M + `|S None|); first by rewrite addr_ge0.
-  move=> J uqJ; rewrite (bigID isSome) lerD //=.
-  - apply/(le_trans _ (leM (pmap idfun J) _)); last first.
-    * by apply/(pmap_uniq (g := some)) => // -[].
-    rewrite -(big_map _ predT (fun x => `|S x|)) pmapS_filter.
-    by rewrite map_id /= big_filter.
-  - case/boolP: (None \in J) => NoneJ; last first.
-    * rewrite big_seq_cond big_pred0 //= => x; rewrite andbC.
-      by case: x => //; rewrite (negbTE NoneJ).
-    rewrite (perm_big _ (perm_to_rem NoneJ)) big_cons /=.
-    rewrite big_seq_cond big1 ?addr0 // => x.
-    by rewrite mem_rem_uniq //= !inE andbAC; case: x.
-+ case/summable_seqP => /= M ge0_M leM; apply/summable_seqP.
-  exists M => // J uqJ; apply/(le_trans _ (leM (map some J) _)).
-  - by rewrite big_map.
-  - by rewrite map_inj_uniq // => x y [].
+Lemma hset {T: choiceType} :
+  ([set: option T] `&` ~` [set None] = Some @` [set: T])%classic.
+Proof.
+  apply/seteqP; split=> o.
+  - by case: o => [x|] /= [_ H]; [exists x | case: (H erefl)].
+  - by move=> [x _ <-].
+Qed.
+
+Lemma esummable_option {R : realType} {T : choiceType} (S : option T ->  \bar R) :
+  esummable [set: option T] S -> esummable [set: T] (S \o some ).
+Proof.
+rewrite !esummableE.
+rewrite (esumID [set None] [set: option T]); first by move=> ? _; exact: abse_ge0.
+rewrite setTI esum_set1 hset esum_image; first by move=> x y _ _ [->].
+by rewrite fin_numD => /andP[].
+Qed.
+
+Lemma esum_option {R : realType} {T : choiceType} (S : option T -> \bar R) :
+  esummable [set: option T] S ->
+  esum [set: option T] S = esum [set: T] (S \o some) + (S None).
+Proof.
+move=> hS.
+pose f1 := fun i : option T => if i \in ([set None])%classic then S i else 0.
+pose f2 := fun i : option T => if i \in (~` [set None])%classic then S i else 0.
+have hf1 : esummable [set: option T] f1.
+  rewrite esummableE /f1.
+  under eq_esum => i _ do rewrite (fun_if abse) abse0.
+  rewrite -esum_mkcondr setTI esum_set1 abse_fin_num.
+  by rewrite fin_num_abs; apply: (esummable_pinfty hS).
+have hf2 : esummable [set: option T] f2.
+  rewrite esummableE /f2.
+  under eq_esum => i _ do rewrite (fun_if abse) abse0.
+  rewrite -esum_mkcondr hset esum_image; first by move=> x y _ _ [->].
+  have : esummable [set: T] (S \o some) by apply/esummable_option.
+  by rewrite esummableE.
+have e1 : esum [set: option T] f1 = S None.
+  by rewrite /f1 -esum_mkcondr setTI esum_set1.
+have e2 : esum [set: option T] f2 = esum [set: T] (S \o some).
+  rewrite /f2 -esum_mkcondr hset esum_image; first by move=> x y _ _ [->].
+  by [].
+have hsum : esum [set: option T] S
+  = (esum [set: option T] f1 + esum [set: option T] f2)%E.
+  rewrite -(esummable_esumD hf1 hf2).
+  apply: eq_esum => i _; rewrite /f1 /f2 in_setC.
+  by case: (i \in ([set None])%classic); rewrite /= (adde0, add0e).
+by rewrite hsum e1 e2 addeC.
+Qed.
+
+Lemma esummable_optionT {R : realType} {T : choiceType} (f : option T -> R) :
+  esummable [set: T] (EFin \o (f \o some)) ->
+  esummable [set: option T] (EFin \o f).
+Proof.
+rewrite !esummableE.
+rewrite (esumID [set None] [set: option T]); first by move=> ? _; exact: abse_ge0.
+rewrite setTI esum_set1 hset esum_image; first by move=> x y _ _ [->].
+by move=> h; rewrite fin_numD; apply/andP; split.
+Qed.
+
+Lemma esummableZ {R : realType} {T : choiceType} (f : T -> R) (c : R) :
+  esummable [set: T] (EFin \o f) ->
+  esummable [set: T] (EFin \o (fun x => c * f x)).
+Proof.
+move=> sf; apply: (eq_esummable (f := fun x => (c%:E * (f x)%:E)%E)).
++ by move=> x _ /=; rewrite EFinM.
+by apply: esummableZl => //; exact: sf.
+Qed.
+
+Lemma esummable_condl {R : realType} {T : choiceType}
+    (f : T -> R) (P : pred T) :
+  esummable [set: T] (EFin \o f) ->
+  esummable [set: T] (EFin \o (fun x => (P x)%:R * f x)).
+Proof.
+move=> sf.
+apply: (eq_esummable (f := ((fun x => ((P x)%:R)%:E) \* (EFin \o f))%E)).
++ by move=> x _ /=; rewrite EFinM.
+apply: esummableMl; last exact: sf.
+exists 1%:E => [x|]; last by [].
+by rewrite gee0_abs ?lee_fin ?ler0n// lern1 leq_b1.
 Qed.
 
 (* -------------------------------------------------------------------- *)
-Lemma psum_option {R : realType} {T : choiceType} (S : option T -> R) :
-  summable S -> psum S = psum (S \o some) + `|S None|.
+Lemma fineMl {R : realType} (c : R) (x : \bar R) :
+  fine (c%:E * x) = c * fine x.
 Proof.
-  move=> hS; have hSo: summable (S \o some) by apply/summable_option.
-  rewrite (psumID isSome) //=; congr +%R; last first.
-  + rewrite (psum_finseq (r := [:: None])) //; last first.
-    * by rewrite big_seq1 mul1r.
-      by case=> // a; rewrite !inE /= mul0r eqxx.
-      rewrite (reindex_psum_onto (h := some) (h' := idfun) (P := isSome)) //=.
-  + by case=> //; rewrite mul0r eqxx.
-  + by case.
-  + by apply/eq_psum=> x; rewrite mul1r.
+case: x => [r||] /=; first by [].
++ rewrite mulr0; case: (ltgtP c 0) => [c0|c0|->]; last by rewrite mul0e.
+  * by rewrite muleC (lt0_mulye (x := c%:E)) // lte_fin.
+  * by rewrite muleC (gt0_mulye (x := c%:E)) // lte_fin.
++ rewrite mulr0; case: (ltgtP c 0) => [c0|c0|->]; last by rewrite mul0e.
+  * by rewrite (lt0_muleNy (x := c%:E)) // lte_fin.
+  * by rewrite (gt0_muleNy (x := c%:E)) // lte_fin.
 Qed.
 
+Lemma cvgZl {R : realType} (u : nat -> R) (l c : R) :
+  (u @ \oo --> l)%classic -> ((fun n => c * u n) @ \oo --> c * l)%classic.
+Proof. by move=> hu; apply: cvgM => //; exact: cvg_cst. Qed.
+
+Lemma cvgnD {R : realType} (u v : nat -> R) (a b : R) :
+     (u @ \oo --> a)%classic -> (v @ \oo --> b)%classic
+  -> ((fun n => u n + v n) @ \oo --> a + b)%classic.
+Proof. move=> hu hv; exact (cvgD hu hv). Qed.
+
+Lemma cvgnB {R : realType} (u v : nat -> R) (a b : R) :
+     (u @ \oo --> a)%classic -> (v @ \oo --> b)%classic
+  -> ((fun n => u n - v n) @ \oo --> a - b)%classic.
+Proof. move=> hu hv; exact (cvgB hu hv). Qed.
+
+Lemma dlimE_cvg {R : realType} {T : choiceType}
+    (f : nat ->  R.-pmf T) x :
+  cvgn (fun n => f n x) -> pmf_lim f x = limn (fun n => f n x).
+Proof.
+move=> cf /=; rewrite pmf_limE.
+have hE : ((EFin \o (fun n => f n x)) @ \oo
+             --> (limn (fun n => f n x))%:E)%classic.
++ by apply: cvg_EFin; [apply: nearW | exact: cf].
+have -> : limn_einf (fun n => (f n x)%:E) = (limn (fun n => f n x))%:E.
++ rewrite is_cvg_limn_einfE; first by apply: cvgP hE.
+  by apply: cvg_lim hE.
+by [].
+Qed.
 
 (* -------------------------------------------------------------------- *)
-Lemma dinsupp_dlim {R : realType } {T: choiceType} (μ : nat -> {distr T / R}) x :
-  x \in dinsupp (dlim μ) ->
-        exists K, forall n, (K <= n)%N -> x \in dinsupp (μ n).
+Lemma bounded_funP {R : realType} (u : nat -> R) (M : R) :
+  (forall n, `|u n| <= M) -> bounded_fun u.
 Proof.
-  move/dinsuppP; rewrite dlimE; case: nlimP => // -[] // l cvg.
-  move/eqP => /= nz_l; have gt0_absl: 0 < `|l| by rewrite normr_gt0.
-  case/ncvg_abs/(_ (NFin _ gt0_absl)): cvg=> K cvg; exists K => n.
-  move/cvg; rewrite inE ltr_distl => /andP[h _]; apply/dinsuppP.
-  by apply/eqP; rewrite -normr_gt0 (le_lt_trans _ h) ?subrr.
+move=> h.
+have PF : ProperFilter (globally [set: nat]).
++ by apply: (globally_properfilter (a := 0%N)).
+have [_ hh] := ex_bound u (F := globally [set: nat]).
+by apply: hh; exists M => n _; exact: h.
+Qed.
+
+(* -------------------------------------------------------------------- *)
+Lemma cvg_homo_oo (s : nat -> nat) :
+  {homo s : x y / (x < y)%N} -> (s @ \oo --> \oo)%classic.
+Proof.
+move=> homo_s; apply/cvgnyPge => N; near=> n.
+by apply: (leq_trans _ (homo_geidfun homo_s n)); near: n; apply: nbhs_infty_ge.
+Unshelve. all: end_near. Qed.
+
+Lemma cvgn_subseq {R : realType} (u : nat -> R) (s : nat -> nat) :
+  {homo s : x y / (x < y)%N} -> cvgn u -> cvgn (u \o s).
+Proof.
+move=> homo_s cu; apply: cvgP.
+by apply: (cvg_comp s u (cvg_homo_oo homo_s) cu).
+Qed.
+
+Lemma cvgn_eq {R : realType} (u v : nat -> R) : u =1 v -> cvgn v -> cvgn u.
+Proof. by move=> /funext ->. Qed.
+
+Lemma is_cvg_shiftn {R : realType} (N : nat) (u : nat -> R) :
+  cvgn (fun n => u (n + N)%N) = cvgn u.
+Proof.
+rewrite propeqE; split=> /cvg_ex[l hl]; apply/cvg_ex; exists l;
+  by move: hl; rewrite (cvg_shiftn N u (nbhs l)).
+Qed.
+(* -------------------------------------------------------------------- *)
+Lemma max_sup {R : realType} x (E : set R) :
+  (E `&` ubound E)%classic x -> sup E = x.
+Proof.
+case=> /= xE xubE; have nzE: nonempty E by exists x.
+apply/eqP; rewrite eq_le ge_sup //=.
+have : has_sup E by split; exists x.
+by move/sup_upper_bound/ubP; apply.
+Qed.
+
+(* -------------------------------------------------------------------- *)
+Definition mksubpmf {R : realType} {T : choiceType} (f : T -> R) (h : subpmf_sum f)
+  : R.-pmf T := HB.pack f (@uniq_isSubPmf.Build R T f h.1 h.2).
+
+Lemma mksubpmfE {R : realType} {T : choiceType} (f : T -> R) (h : subpmf_sum f) :
+  mksubpmf h =1 f.
+Proof. by []. Qed.
+
+(* -------------------------------------------------------------------- *)
+Lemma EFin_pmf_lim_einf_sup {R : realType } {T: choiceType} f (x:T) :
+    (pmf_lim f x)%:E = ereal_sup (range (@einfs R (fun n => (f n x)%:E))).
+Proof.
+by rewrite EFin_pmf_lim limn_einf_lim -(sup_range_lim (nondecreasing_einfs _)).
+Qed.
+
+Lemma dinsupp_dlim {R : realType } {T: choiceType} (μ : nat -> R.-pmf T) x :
+  x \in supp (pmf_lim μ) ->
+        exists K, forall n, (K <= n)%N -> x \in supp (μ n).
+Proof.
+rewrite mem_supp => nz; pose u n : \bar R := (μ n x)%:E.
+have [K gtK] : exists K, (0 < einfs u K)%E.
+   have : (0 < ereal_sup (range (einfs u)))%E.
+     by rewrite -EFin_pmf_lim_einf_sup lte_fin lt0r nz pmf_lim_ge0.
+   by case/ereal_sup_gt => _ [K _ <-] gtK; exists K.
+exists K => n leKn; apply/mem_suppP => eq0.
+by move: (ge_einfs u leKn); rewrite /u eq0 leNgt gtK.
 Qed.
 
 (* -------------------------------------------------------------------- *)
@@ -524,7 +691,6 @@ Proof.
   by rewrite addSn (leq_trans ih) // 1?ltnW.
 Qed.
 
-(* -------------------------------------------------------------------- *)
 Lemma homoS_ler {T : numDomainType} (f : nat -> T) :
   (forall x, f x <= f x.+1) -> {homo f : x y / (x <= y)%N >-> x <= y}.
 Proof.
@@ -532,7 +698,6 @@ Proof.
   by elim: (y - _)%N => // n ih; rewrite addSn (le_trans ih (homo _)).
 Qed.
 
-(* -------------------------------------------------------------------- *)
 Lemma natpred_finiteN (E : pred nat) :
   (forall s : seq nat, ~ {subset E <= s})
   -> { σ : nat -> nat |
@@ -551,4 +716,27 @@ Proof.
     apply/homoS_lt => /= nl; set r := _ :: _.
     have := xchooseP (h r) => /andP[].
     by rewrite {1}big_cons gtn_max => /andP[].
+Qed.
+
+(* -------------------------------------------------------------------- *)
+Lemma espcE {R: realType} {T: choiceType} mu (f : T -> R)  A :
+   pmf_esummable mu f ->
+   \E_[ mu , A ] f = \E_[pmf_restr A mu] f / \P_[mu] A .
+Proof.
+move=> sm.
+have key : \P_[mu] A * \E_[ mu , A ] f = \E_[pmf_restr A mu] f.
++ rewrite (pmf_prob_cexpectation_esum A sm); congr fine.
+  apply: eq_esum => x _ /=.
+  by rewrite pmf_restrE; case: (A x); rewrite ?mul1r ?mul0r ?mulr0.
+have [z|nz] := eqVneq (\P_[mu] A) 0.
++ rewrite z invr0 mulr0 /pmf_cexpectation (eq_esum _ _ (fun _ => 0%E)).
+  - by move=> x _; rewrite pmf_cprob_pred1 z invr0 !mulr0.
+  - by rewrite esum0.
+by rewrite -key mulrAC divff // mul1r.
+Qed.
+
+Lemma mass_drestr {R: realType} {T: choiceType} (mu : R.-pmf T) A  :
+  \P_[pmf_restr A mu] predT = \P_[mu] A.
+Proof.
+by rewrite pmf_prob_pmf_restr; apply: eq_pmf_prob => x; rewrite !inE andbT.
 Qed.

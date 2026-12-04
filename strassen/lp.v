@@ -1,7 +1,7 @@
 (* -------------------------------------------------------------------- *)
 From HB                 Require Import structures.
-From mathcomp           Require Import all_boot all_order.
-From mathcomp.algebra   Require Import all_algebra.
+From mathcomp           Require Import boot order.
+From mathcomp.algebra   Require Import algebra.
 (* ----------------- *) Require Import misc.
 
 Set Implicit Arguments.
@@ -165,16 +165,16 @@ Section LP.
 
 Context {F : realFieldType} (n' p' : nat).
 
-Local Notation n := n'.+1.
-Local Notation p := p'.+1.
+Local Abbreviation n := n'.+1.
+Local Abbreviation p := p'.+1.
 
 Context (A : 'M[F]_(n,p)) (b : 'rV[F]_p) (C : 'cV[F]_n).
 
-Local Notation lpbase     := (lpbase A).
-Local Notation lpbounded  := (lpbounded A b).
-Local Notation lpset x    := (lpset A b x).
-Local Notation lpextrem   := (fun x => lpextrem A b x).
-Local Notation lpcost     := (lpcost C).
+Local Abbreviation lpbase     := (lpbase A).
+Local Abbreviation lpbounded  := (lpbounded A b).
+Local Abbreviation lpset x    := (lpset A b x).
+Local Abbreviation lpextrem   := (fun x => lpextrem A b x).
+Local Abbreviation lpcost     := (lpcost C).
 
 Implicit Types (x : 'rV[F]_n).
 
@@ -437,7 +437,7 @@ rewrite [X in _ < X](bigD1 i) //=; apply/ltr_leD.
 Qed.
 
 (* -------------------------------------------------------------------- *)
-Local Notation lpmask m := (mask m (enum 'I_n)).
+Local Abbreviation lpmask m := (mask m (enum 'I_n)).
 
 CoInductive lpesol_spec (m : n.-tuple bool) (s : seq 'rV[F]_n) : Prop :=
 | LPENFree of
@@ -673,12 +673,12 @@ Proof. apply: (iffP andP).
 Qed.
 
 (* -------------------------------------------------------------------- *)
-Notation vshift k x := (lshift (n+n) (@lshift (n+n) k x)).
-Notation eshift k x := (lshift (n+n) (@rshift (n+n) k x)).
-Notation bshift k x := (@rshift ((n+n)+k) (n+n) x).
+Abbreviation vshift k x := (lshift (n+n) (@lshift (n+n) k x)).
+Abbreviation eshift k x := (lshift (n+n) (@rshift (n+n) k x)).
+Abbreviation bshift k x := (@rshift ((n+n)+k) (n+n) x).
 
 (* -------------------------------------------------------------------- *)
-Local Notation Z k := ((n + n) + k + (n + n))%N.
+Local Abbreviation Z k := ((n + n) + k + (n + n))%N.
 
 Section ZInd.
 Context {k} (P : 'I_(Z k) -> Prop).
@@ -793,10 +793,10 @@ Definition norm_pb k (pb : lppb k) : nmpb (Z k) (k + ((n + n) + k)) :=
 Section LPPbTx.
 Context {k : nat} (pb : lppb k).
 
-Notation A := (norm_pb pb).(nmpb_coeffs).
-Notation b := (norm_pb pb).(nmpb_const).
-Notation c := (norm_pb pb).(nmpb_cost).
-Notation E := (tnth pb.(lppb_eqs)).
+Abbreviation A := (norm_pb pb).(nmpb_coeffs).
+Abbreviation b := (norm_pb pb).(nmpb_const).
+Abbreviation c := (norm_pb pb).(nmpb_cost).
+Abbreviation E := (tnth pb.(lppb_eqs)).
 
 Definition lp2pb (x : 'rV[F]_(Z k)) : 'rV[F]_n :=
   mxvarp x - mxvarn x.
@@ -916,10 +916,10 @@ End LPPbTx.
 Section LpPbRevTx.
 Context {k : nat} (pb : lppb k).
 
-Notation A := (norm_pb pb).(nmpb_coeffs).
-Notation b := (norm_pb pb).(nmpb_const).
-Notation c := (norm_pb pb).(nmpb_cost).
-Notation E := (tnth pb.(lppb_eqs)).
+Abbreviation A := (norm_pb pb).(nmpb_coeffs).
+Abbreviation b := (norm_pb pb).(nmpb_const).
+Abbreviation c := (norm_pb pb).(nmpb_cost).
+Abbreviation E := (tnth pb.(lppb_eqs)).
 
 Let simpmx := (mxE, splitlr).
 
@@ -989,10 +989,10 @@ End LpPbRevTx.
 Section LpPbTxBnd.
 Context {k : nat} (pb : lppb k).
 
-Notation A := (norm_pb pb).(nmpb_coeffs).
-Notation b := (norm_pb pb).(nmpb_const).
-Notation c := (norm_pb pb).(nmpb_cost).
-Notation E := (tnth pb.(lppb_eqs)).
+Abbreviation A := (norm_pb pb).(nmpb_coeffs).
+Abbreviation b := (norm_pb pb).(nmpb_const).
+Abbreviation c := (norm_pb pb).(nmpb_cost).
+Abbreviation E := (tnth pb.(lppb_eqs)).
 
 Let simpmx := (mxE, splitlr).
 
@@ -1048,10 +1048,10 @@ End LpPbTxBnd.
 Section LPPbSol.
 Context {k : nat} (pb : lppb k).
 
-Notation A := (norm_pb pb).(nmpb_coeffs).
-Notation b := (norm_pb pb).(nmpb_const).
-Notation c := (norm_pb pb).(nmpb_cost).
-Notation E := (tnth pb.(lppb_eqs)).
+Abbreviation A := (norm_pb pb).(nmpb_coeffs).
+Abbreviation b := (norm_pb pb).(nmpb_const).
+Abbreviation c := (norm_pb pb).(nmpb_cost).
+Abbreviation E := (tnth pb.(lppb_eqs)).
 
 Lemma lppbsolve :
   {x | x \in pb} -> {x | x \in pb /\

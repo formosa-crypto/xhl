@@ -1,6 +1,6 @@
 (* -------------------------------------------------------------------- *)
 From HB       Require Import structures.
-From mathcomp Require Import all_boot all_order all_algebra.
+From mathcomp Require Import boot order algebra.
 (* ------- *) Require Import xbigops misc lp.
 
 Set   Implicit Arguments.
@@ -39,7 +39,7 @@ Notation "↓ x" := (Vertex (inr x)) (at level 2).
 Notation "⊤"   := (Vertex (inl true )) (at level 0).
 Notation "⊥"   := (Vertex (inl false)) (at level 0).
 
-Local Notation edge T := (vertex T * vertex T)%type.
+Local Abbreviation edge T := (vertex T * vertex T)%type.
 
 (* -------------------------------------------------------------------- *)
 Section MaxFlow.
@@ -295,8 +295,6 @@ pose t := map val (enum {: (size s).-tuple T}); exists t.
 by apply/mapP=> /=; exists (in_tuple s) => //; rewrite mem_enum.
 Qed.
 
-HB.instance Definition _ := @isFinite.Build _ aenum aenum_finAxiom.
-
 Coercion path_of_apath (p : apath) :=
   let: APath p _ := p in ⊤ :: (rcons [seq ↓u | u <- p] ⊥).
 
@@ -532,7 +530,7 @@ Qed.
 End AugmentingPath.
 
 (* -------------------------------------------------------------------- *)
-Notation cut T := (pred T) (only parsing).
+Abbreviation cut T := (pred T) (only parsing).
 
 Section CutDef.
 Context {T : finType} (C : cut T).
@@ -637,8 +635,8 @@ End WeakMaxFlowMinCut.
 Section MaxFlowMinCut.
 Context {T : finType} (g : {network T}).
 
-Local Notation nv := #|{: vertex T}|.
-Local Notation ne := #|{: edge T}|.
+Local Abbreviation nv := #|{: vertex T}|.
+Local Abbreviation ne := #|{: edge T}|.
 
 (* -------------------------------------------------------------------- *)
 Let eswap (e : edge T) : edge T := (e.2, e.1).
@@ -739,7 +737,7 @@ have /(_ (u, v)) := isflow_lecp solx; rewrite le_eqVlt.
 case/orP=> [/eqP->//|]; elim/vertexW: v vNP => // [|v] vNP h.
 + have: exists _ : apath (Flow solx), true.
   * case: u uP h => -[[_|_]|u uP] h //.
-    - have: uniq ([::] : seq T) && spath (Flow solx) [::].    
+    - have: uniq ([::] : seq T) && spath (Flow solx) [::].
       + by rewrite /spath /= andbT ffunE /preresidual subr_gt0.
       by move=> ha; exists (APath ha).
     move: uP; rewrite cut_grdE => /existsP[/= i].
