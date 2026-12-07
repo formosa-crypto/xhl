@@ -7,8 +7,7 @@ From mathcomp.classical Require Import unstable.
 From mathcomp.analysis  Require Import subpmf.
 From xhl.pwhile         Require Import notations inhabited mem pwhile psemantic
   passn range.
-From xhl                Require Import misc.
-From xhl.hl             Require Import hl_stmt.
+From xhl                Require Import misc subpmf_ext hl_stmt.
 
 Set   Implicit Arguments.
 Unset Strict Implicit.

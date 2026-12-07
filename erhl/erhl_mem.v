@@ -2,7 +2,7 @@ From HB                 Require Import structures.
 From mathcomp           Require Import boot order algebra.
 From mathcomp.classical Require Import boolp classical_sets.
 From mathcomp.reals     Require Import reals constructive_ereal.
-From mathcomp.analysis  Require Import esum ereal counting_distr.
+From mathcomp.analysis  Require Import esum ereal subpmf.
 From mathcomp.analysis  Require Import sequences normedtype topology.
 From mathcomp           Require finmap.
 
@@ -14,7 +14,7 @@ Unset Printing Implicit Defensive.
 
 (* -------------------------------------------------------------------- *)
 HB.mixin Record isMemExt (A B : codeType) (mident midentg : eqType) M
-    of Choice M & isMemType A B mident midentg M := {
+    & Choice M & isMemType A B mident midentg M := {
   mset_eq_ : forall (T : A) (m : M) (x : mident), mset_ m T x (mget_ m T x) = m;
 }.
 

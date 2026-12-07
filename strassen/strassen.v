@@ -1,4 +1,5 @@
 (* -------------------------------------------------------------------- *)
+From HB                 Require Import structures.
 From mathcomp           Require Import boot order.
 From mathcomp.algebra   Require Import algebra.
 From mathcomp.finmap    Require Import finmap.
@@ -7,7 +8,8 @@ From mathcomp.classical Require Import unstable.
 From mathcomp.reals     Require Import reals constructive_ereal.
 From mathcomp.analysis  Require Import subpmf ereal esum.
 From mathcomp.analysis  Require Import sequences normedtype topology.
-                        Require Import xbigops misc maxflow elift rsum.
+                        Require Import xbigops misc esum_ext maxflow elift
+  subpmf_ext.
 
 Set   Implicit Arguments.
 Unset Strict Implicit.
@@ -30,11 +32,6 @@ Local Notation "⇐ x" := (inl (Some x)) (at level 2).
 Local Notation "⇒ x" := (inr (Some x)) (at level 2).
 
 (* ==================================================================== *)
-(* Everything below is generic in the ambient [realType] and in the      *)
-(* sensitivity transform [Ω], exactly as in elift.v -- the four          *)
-(* hypotheses are repeated verbatim so that the [Let]s just below        *)
-(* typecheck.  [Ω] is instantiated (with [expR]) only where ε is finally *)
-(* fixed; nothing here depends on the choice.                            *)
 Section StrassenTheory.
 Context {R : realType}.
 Context (Ω : R -> R).
@@ -54,122 +51,7 @@ Let ltr_Ω := elift.ltr_Ω mono_Ω.
 (* ==================================================================== *)
 Local Notation distr T := (R.-pmf T%type).
 
-(* -------------------------------------------------------------------- *)
-(* [BW] (Bolzano-Weierstrass in sigma-type form), [strcvg] (the Cantor   *)
-(* diagonal for a [countType]) and [strcvg2] used to be proved here.     *)
-(* They are now [misc.bw_subseq], [misc.diag_cvg] / [rsum.dcompact] and  *)
-(* [rsum.dcompact2] respectively -- and the latter two drop the          *)
-(* [countType] requirement, which is what lets [CountableStrassen] below *)
-(* be stated for an arbitrary [choiceType].                              *)
-
-(* -------------------------------------------------------------------- *)
-(* Dominated convergence.  This used to be assumed here; it is now        *)
-(* [rsum.rsum_dct], proved from [misc.esum_fatou].                        *)
-Lemma DCT {T: choiceType} (un : nat -> T -> R) (u g : T -> R) :
-     (forall x, ((un^~ x) @ \oo --> u x)%classic)
-  -> (forall n x, `|un n x| <= g x)
-  -> esummable [set: T] (EFin \o g)
-  -> esummable [set: T] (EFin \o u)
-     /\ ((fun n => rsum (un n)) @ \oo --> rsum u)%classic.
-Proof. exact: rsum_dct. Qed.
-
-(* -------------------------------------------------------------------- *)
-Lemma DCT_swap {T: choiceType} (un : nat -> T -> R) (u g : T -> R) :
-     (forall x, ((un^~ x) @ \oo --> u x)%classic)
-  -> (forall n x, `|un n x| <= g x)
-  -> esummable [set: T] (EFin \o g)
-  -> limn (fun n => rsum (un n)) = rsum (fun a => limn (un^~ a)).
-Proof.
-move=> h1 h2 h3; case: (DCT h1 h2 h3) => _ /cvg_lim -> //.
-by apply/eq_rsum => x /=; rewrite (cvg_lim _ (h1 x)).
-Qed.
-
-(* -------------------------------------------------------------------- *)
-Lemma DCT_ncvg {T: choiceType} (un : nat -> T -> R) (u g : T -> R) :
-     (forall x, ((un^~ x) @ \oo --> u x)%classic)
-  -> (forall n x, `|un n x| <= g x)
-  -> esummable [set: T] (EFin \o g)
-  -> ((fun n => rsum (un n)) @ \oo --> rsum u)%classic.
-Proof. by move=> h1 h2 h3; case: (@DCT T un u g). Qed.
-
 (* ==================================================================== *)
-<<<<<<< HEAD
-Section CountableSeqCompacityForDistr.
-Context {A : countType} (μ : nat -> distr A).
-
-(* -------------------------------------------------------------------- *)
-Lemma strcvg :
-  {Ω : nat -> nat | {homo Ω : x y / (x < y)%N} &
-    forall a : A, cvgn (fun n => μ (Ω n) a)}.
-Proof.
-have α a θ: {α : nat -> nat |
-  {homo α : x y / (x < y)%N} & cvgn (μ^~ a \o θ \o α)}.
-+ case: (@BW (μ^~ a \o θ)) => [|α mono_α cvg_μα]; last by exists α.
-  apply: (bounded_funP (M := 1)) => n.
-  by rewrite ger0_norm //= subpmf_le1.
-have homo_α a θ : {homo tag (α a θ) : x y / (x < y)%N} by case: (α a θ).
-pose ω θ n := odflt idfun (omap (fun a => tag (α a θ)) (choice.unpickle n)).
-have homo_ω k θ: {homo θ : m n / (m < n)%N} -> {homo ω θ k : m n / (m < n)%N}.
-+ move=> homo_θ m n lt_mn; rewrite /ω; case: choice.unpickle => //=.
-  * by move=> a; apply/homo_α.
-pose Ω := fix Ω k :=
-  if k is k'.+1 then
-    let σ := ω (Ω k').2 k' in (σ, (Ω k').2 \o σ)
-  else (idfun, idfun).
-have Ω1SE i: (Ω i.+1).1 =1 ω (Ω i).2 i by [].
-have Ω2E i: (Ω i).2 =1 \big[comp/idfun]_(0 <= j < i) (Ω j.+1).1.
-+ elim: i => /= [|i ih] n; first by rewrite big_geq.
-  by rewrite big_nat_recr //= -ih.
-have ΩD2E n m: (Ω (n + m)%N).2 =1
-  (Ω n).2 \o \big[comp/idfun]_(0 <= j < m) (Ω (n.+1+j)%N).1 => [k /=|].
-+ rewrite !Ω2E (big_cat_nat _ (n := n)) ?leq_addr //=.
-  congr (_ _); rewrite -{1}[n]add0n big_addn addKn.
-  by apply/eq_bigcomp => {}k _; rewrite addnC.
-have homoΩ2 n: {homo (Ω n).2 : x y / (x < y)%N}.
-+ by elim: n => //= n ih; apply/homo_comp => //=; apply/homo_ω.
-have homoΩ1 n: {homo (Ω n).1 : x y / (x < y)%N}.
-+ by case: n => //= n; apply/homo_ω/homoΩ2.
-exists (fun n => (Ω n).2 n) => [|a].
-+ move=> m n lt_mn; rewrite -{1}[n](subnK (ltnW lt_mn)) addnC.
-  rewrite ΩD2E (@leq_trans ((Ω m).2 n)) //; first by apply/homoΩ2.
-  rewrite (misc.homo_leq_mono (homoΩ2 _)) homo_geidfun //.
-  by apply/homo_bigcomp => k _; apply/homoΩ1.
-have [p pE]: exists p, p = (choice.pickle a).+1 by exists (choice.pickle a).+1.
-rewrite -(is_cvg_shiftn p); pose T n := (Ω (n + p)%N).2 (n + p)%N.
-have h: exists2 σ, {homo σ : x y / (x < y)%N} & T =1 (Ω p).2 \o σ.
-+ exists (fun n => (\big[comp/idfun]_(0 <= j < n) (Ω (p.+1+j)%N).1) (n+p)%N).
-  * move=> x y ltxy; rewrite -(homo_ltn_mono (homoΩ2 p)).
-    have /=<- := ΩD2E p x (x+p)%N; have /=<- := ΩD2E p y (y+p)%N.
-    rewrite (leq_trans (homoΩ2 _ (x+p)%N (y+p)%N _)) ?ltn_add2r //.
-    rewrite -{2}[y](@subnK x) ?[(x <= y)%N]ltnW // addnA addnAC.
-    rewrite [in X in (_ <= X)%N]ΩD2E (misc.homo_leq_mono (homoΩ2 _)).
-    by apply/homo_geidfun/homo_bigcomp => k _; apply/homoΩ1.
-  * by move=> n /=; rewrite /T addnC ΩD2E.
-case: h => σ homoσ TE; pose X := ((μ^~ a) \o (Ω p).2) \o σ.
-apply/(@cvgn_eq _ _ X); first by move=> k /=; rewrite -/(T _) TE.
-apply/cvgn_subseq => //; rewrite {p T TE X}pE /=; set ξ := Ω _.
-by rewrite /ω choice.pickleK /=; case: (α a ξ.2).
-Qed.
-End CountableSeqCompacityForDistr.
-
-(* -------------------------------------------------------------------- *)
-Lemma strcvg2
-  {A B : countType} (μ1 : nat -> distr A) (μ2 : nat -> distr B)
-:
-  { Ω : nat -> nat | {homo Ω : x y / (x < y)%N} &
-     [/\ forall a : A, cvgn (fun n => μ1 (Ω n) a)
-       & forall b : B, cvgn (fun n => μ2 (Ω n) b) ] }.
-Proof.
-case: (strcvg μ1) => ω1 mono1 cvg1.
-case: (strcvg (μ2 \o ω1)) => ω2 mono2 cvg2.
-(exists (ω1 \o ω2); last split) => // [m n|a].
-+ by move/mono2/mono1.
-+ by apply/(cvgn_subseq (u := (μ1 \o ω1)^~ a) (s := ω2)).
-Qed.
-
-(* ==================================================================== *)
-=======
->>>>>>> 8fec53f (Start the formalization of erhl)
 Section RevStrassen.
 Context {A B : finType}.
 Context (ε δ : R) (μ1 : distr A) (μ2 : distr B) (S : pred (A * B)).
@@ -624,8 +506,13 @@ apply/subpmf_sumP=> /=; split => [ab|].
 Qed.
 
 (* -------------------------------------------------------------------- *)
-Definition SμL := (mksubpmf isdistr_SμL).
-Definition SμR := (mksubpmf isdistr_SμR).
+HB.instance Definition _ :=
+  @uniq_isSubPmf.Build _ _ SμL_r isdistr_SμL.1 isdistr_SμL.2.
+HB.instance Definition _ :=
+  @uniq_isSubPmf.Build _ _ SμR_r isdistr_SμR.1 isdistr_SμR.2.
+
+Definition SμL : distr (A * option B) := SμL_r.
+Definition SμR : distr (option A * B) := SμR_r.
 
 Arguments SμL : simpl never.
 Arguments SμR : simpl never.
@@ -650,11 +537,7 @@ exists (SμL, SμR) => /=; split.
   set e := (X in f X) => nz_fe; have := le_NFfc f e; rewrite /c /=.
   case: S => //; rewrite mul0r le_eqVlt (negbTE (nz_fe)) /=.
   by rewrite ltNge ge0_flowNF.
-<<<<<<< HEAD
-apply/edist_le=> //= X; rewrite !pmf_prob_margin.
-=======
-apply/(edist_le gt0_Ω)=> //= X; rewrite !pr_dmargin.
->>>>>>> 8fec53f (Start the formalization of erhl)
+apply/(edist_le gt0_Ω)=> //= X; rewrite !pmf_prob_margin.
 pose P1 := [pred x | ((Some x.1, None) \in X) && (x.2 == None :> option B)].
 pose P2 := [pred x | ((Some x.1, x.2 ) \in X) && (x.2 != None)].
 set P := (X in X <= _); have {P}->: P = \P_[SμL] P1 + \P_[SμL] P2.
@@ -747,14 +630,15 @@ Definition mfinrestr (x : c) := μ (val x).
 Lemma mfinrestr_is_distr : subpmf_sum mfinrestr.
 Proof.
 apply/subpmf_sumP; split=> [x|]; first by apply/subpmf_ge0.
-apply: (le_trans _ (le1_rsum μ)).
 rewrite -(big_map (@fsval A c) xpredT (fun j => μ j)) /=.
-apply: gerfinseq_rsum; last exact: subpmf_summable.
-+ by rewrite map_inj_uniq ?index_enum_uniq //; exact: val_inj.
-by move=> ?; exact: subpmf_ge0.
+rewrite -pmf_prob_mem ?pmf_prob_le1 //.
+by rewrite map_inj_uniq ?index_enum_uniq //; exact: val_inj.
 Qed.
 
-Definition dfinrestr := locked (mksubpmf (mfinrestr_is_distr)).
+HB.instance Definition _ := @uniq_isSubPmf.Build _ _ mfinrestr
+  mfinrestr_is_distr.1 mfinrestr_is_distr.2.
+
+Definition dfinrestr : distr c := locked (mfinrestr : distr c).
 
 Lemma dfinrestrE x : dfinrestr x = μ (val x).
 Proof. by unlock dfinrestr. Qed.
@@ -763,18 +647,20 @@ Lemma pr_dfinrestr (X : pred c) :
   \P_[dfinrestr] X = \P_[μ] (rlift X false).
 Proof.
 rewrite pr_finE.
-have -> : \P_[μ] (rlift X false)
-        = rsum (fun j => (rlift X false j)%:R * μ j) by [].
 under eq_bigr => i _ do rewrite -(rlift_val X false) dfinrestrE.
 rewrite -(big_map (@fsval A c) xpredT
             (fun j => (rlift X false j)%:R * μ j)) /=.
-rewrite (rsum_finseq (r := [seq fsval x | x <- index_enum c])) //.
-+ by rewrite map_inj_uniq ?index_enum_uniq //; exact: val_inj.
-+ by move=> j; rewrite mulr_ge0 ?ler0n ?subpmf_ge0.
-move=> j; rewrite mulf_eq0 negb_or => /andP[].
-rewrite pnatr_eq0 eqb0 negbK /rlift.
-case: {-}_ / idP => // h _ _.
-by apply/mapP; exists [`h]%fset; rewrite ?mem_index_enum.
+set r := [seq fsval x | x <- index_enum c].
+have uqr : uniq r by rewrite map_inj_uniq ?index_enum_uniq //; exact: val_inj.
+(* [rlift X false] lives inside [c], hence inside [r] *)
+have -> : \P_[μ] (rlift X false) = \P_[μ] (mem [seq j <- r | rlift X false j]).
++ apply: eq_pmf_prob => j; rewrite !inE mem_filter.
+  apply/idP/andP => [hj|[] //]; split=> //; move: hj.
+  rewrite -[j \in rlift X false]/(rlift X false j) /rlift.
+  case: {-}_ / idP => // h _.
+  by apply/mapP; exists [`h]%fset; rewrite ?mem_index_enum.
+rewrite pmf_prob_mem ?filter_uniq // big_filter [RHS]big_mkcond /=.
+by apply: eq_bigr => j _; case: (rlift X false j); rewrite ?(mul1r, mul0r).
 Qed.
 End DistrFinRestr.
 
@@ -873,16 +759,16 @@ End FinSuppStrassen.
 (* -------------------------------------------------------------------- *)
 (* [A] and [B] are arbitrary [choiceType]s: the [countType] requirement    *)
 (* the [strcvg2]-based proof used to carry is gone.  Two things replaced   *)
-(* it, both in rsum.v: [dcompact2] extracts a pointwise-convergent         *)
+(* it, both in subpmf_ext.v: [dcompact2] extracts a pointwise-convergent   *)
 (* subsequence for any [choiceType], and [dsupp_exhaust] supplies the      *)
 (* increasing sequence of finite sets that used to be                      *)
 (* [E i := seq_fset (pmap unpickle (iota 0 i))].                          *)
 (*                                                                       *)
 (* [dsupp_exhaust] only exhausts the *support*.  That is enough: off the   *)
-(* support the truncation [drestr] and [μ] agree, both being [0], so the   *)
-(* two places that used "every point is eventually in [E n]" now split on  *)
-(* [x \in dinsupp μ] instead ([cvg_η1] / [cvg_η2] below, and the final     *)
-(* [Δ n --> δ]).                                                          *)
+(* support the truncation [pmf_restr] and [μ] agree, both being [0], so    *)
+(* the two places that used "every point is eventually in [E n]" now       *)
+(* split on [x \in supp μ] instead ([cvg_η1] / [cvg_η2] below, and the     *)
+(* final [Δ n --> δ]).                                                     *)
 Section CountableStrassen.
 Context {A B : choiceType}.
 Context (ε δ : R) (μ1 : distr A) (μ2 : distr B) (S : pred (A * B)).
@@ -893,11 +779,11 @@ Let cA : nat -> {fset A} := tag (dsupp_exhaust μ1).
 Let cB : nat -> {fset B} := tag (dsupp_exhaust μ2).
 
 Local Lemma exhA x :
-  x \in dinsupp μ1 -> exists N, forall n, (N <= n)%N -> x \in cA n.
+  x \in supp μ1 -> exists N, forall n, (N <= n)%N -> x \in cA n.
 Proof. by rewrite /cA; case: (dsupp_exhaust μ1) => c hc; apply: hc. Qed.
 
 Local Lemma exhB y :
-  y \in dinsupp μ2 -> exists N, forall n, (N <= n)%N -> y \in cB n.
+  y \in supp μ2 -> exists N, forall n, (N <= n)%N -> y \in cB n.
 Proof. by rewrite /cB; case: (dsupp_exhaust μ2) => c hc; apply: hc. Qed.
 
 Definition imS (X : pred A) :=
@@ -906,22 +792,18 @@ Definition imS (X : pred A) :=
 Hypothesis mono :
   forall X, \P_[μ1] X <= Ω ε * \P_[μ2] (imS X) + δ.
 
-<<<<<<< HEAD
-Let η1 n : distr A := pmf_restr (mem (E n)) μ1.
-Let η2 n : distr B := pmf_restr (mem (E n)) μ2.
-
-Local Lemma η1E n x : η1 n x = if x \in E n then μ1 x else 0.
-Proof. by []. Qed.
-
-Local Lemma η2E n x : η2 n x = if x \in E n then μ2 x else 0.
-Proof. by []. Qed.
-
-Let Δ  n := (Ω ε * \P_[μ2] (predC (mem (E n))) + δ).
-=======
-Let η1 n := (drestr (mem (cA n)) μ1).
-Let η2 n := (drestr (mem (cB n)) μ2).
+Let η1 n : distr A := pmf_restr (mem (cA n)) μ1.
+Let η2 n : distr B := pmf_restr (mem (cB n)) μ2.
 Let Δ  n := (Ω ε * \P_[μ2] (predC (mem (cB n))) + δ).
->>>>>>> 8fec53f (Start the formalization of erhl)
+
+(* Bridges from [η1]/[η2] down to [pmf_restr].  Both hold by conversion;   *)
+(* they exist so that the rewrites below key on [η1]/[η2] rather than on   *)
+(* the canonical [SubPmf] instance that [pmf_restr] carries.               *)
+Local Lemma η1E n x : η1 n x = if x \in cA n then μ1 x else 0.
+Proof. by []. Qed.
+
+Local Lemma η2E n x : η2 n x = if x \in cB n then μ2 x else 0.
+Proof. by []. Qed.
 
 Lemma ge0_Δ n : 0 <= Δ n.
 Proof. by rewrite addr_ge0 // mulr_ge0 ?(ge0_Ω, pmf_prob_ge0). Qed.
@@ -942,17 +824,10 @@ Qed.
 Local Notation T := (distr (A * option B) * distr (option A * B))%type.
 
 Local Notation elift_r n η :=
-<<<<<<< HEAD
  [/\ pmf1 η.1 =1 η1 n, pmf2 η.2 =1 η2 n
    , (forall a b, (a, Some b) \in supp η.1 -> S (a, b))
    , (forall a b, (Some a, b) \in supp η.2 -> S (a, b))
-   & edist ε (deliftL η.1) (deliftR η.2) <= Δ n].
-=======
- [/\ dfst η.1 =1 η1 n, dsnd η.2 =1 η2 n
-   , (forall a b, (a, Some b) \in dinsupp η.1 -> S (a, b))
-   , (forall a b, (Some a, b) \in dinsupp η.2 -> S (a, b))
    & edist Ω ε (deliftL η.1) (deliftR η.2) <= Δ n].
->>>>>>> 8fec53f (Start the formalization of erhl)
 
 (* Named [bnd], not [R]: [R] is the ambient [realType] section variable. *)
 Local Notation bnd η := (forall a b,
@@ -985,42 +860,41 @@ Proof. by rewrite /ω; case: dcompact2 => /= h _ []. Qed.
 Local Lemma iscvg_ηR x : cvgn (fun n => ηR (ω n) x).
 Proof. by rewrite /ω; case: dcompact2 => /= h _ []. Qed.
 
-<<<<<<< HEAD
+(* Bridges from [ξL]/[ξR] to the pointwise limit.  Same role as            *)
+(* [η1E]/[η2E]: they let the rewrites below key on [ξL]/[ξR] instead of    *)
+(* the canonical [SubPmf] instance carried by [pmf_lim].                   *)
 Local Lemma ξLE x : ξL x = limn (fun n => ηL (ω n) x).
 Proof.
-by rewrite -/(pmf_lim (fun n => ηL (ω n)) x) (dlimE_cvg (@iscvg_ηL x)).
+by rewrite -[LHS]/(pmf_lim (fun n => ηL (ω n)) x) (dlimE_cvg (@iscvg_ηL x)).
 Qed.
 
 Local Lemma ξRE x : ξR x = limn (fun n => ηR (ω n) x).
 Proof.
-by rewrite -/(pmf_lim (fun n => ηR (ω n)) x) (dlimE_cvg (@iscvg_ηR x)).
+by rewrite -[LHS]/(pmf_lim (fun n => ηR (ω n)) x) (dlimE_cvg (@iscvg_ηR x)).
 Qed.
 
-Lemma Strassen : elift ε δ μ1 μ2 S.
-=======
 (* The truncations converge pointwise to [μ1] / [μ2].  Off the support     *)
 (* both sides are [0]; on it, [exhA] / [exhB] put [x] into [cA n] from     *)
 (* some rank on, and [ω n >= n] carries that along the subsequence.        *)
 Local Lemma cvg_η1 a : ((fun n => η1 (ω n) a) @ \oo --> μ1 a)%classic.
 Proof.
-case/boolP: (a \in dinsupp μ1) => [/exhA[N hN]|/dinsuppPn h0]; last first.
+case/boolP: (a \in supp μ1) => [/exhA[N hN]|/memNsuppP h0]; last first.
 + apply: cvg_near_cst; apply: nearW => n.
-  by rewrite /η1 drestrE h0; case: ifP.
-apply: cvg_near_cst; near=> n; rewrite /η1 drestrE ifT //.
+  by rewrite /η1 pmf_restrE h0; case: ifP.
+apply: cvg_near_cst; near=> n; rewrite /η1 pmf_restrE ifT //.
 by apply/hN/(leq_trans _ (homo_geidfun homo_ω n)); near: n; apply: nbhs_infty_ge.
 Unshelve. all: end_near. Qed.
 
 Local Lemma cvg_η2 b : ((fun n => η2 (ω n) b) @ \oo --> μ2 b)%classic.
 Proof.
-case/boolP: (b \in dinsupp μ2) => [/exhB[N hN]|/dinsuppPn h0]; last first.
+case/boolP: (b \in supp μ2) => [/exhB[N hN]|/memNsuppP h0]; last first.
 + apply: cvg_near_cst; apply: nearW => n.
-  by rewrite /η2 drestrE h0; case: ifP.
-apply: cvg_near_cst; near=> n; rewrite /η2 drestrE ifT //.
+  by rewrite /η2 pmf_restrE h0; case: ifP.
+apply: cvg_near_cst; near=> n; rewrite /η2 pmf_restrE ifT //.
 by apply/hN/(leq_trans _ (homo_geidfun homo_ω n)); near: n; apply: nbhs_infty_ge.
 Unshelve. all: end_near. Qed.
 
 Lemma Strassen : elift Ω ε δ μ1 μ2 S.
->>>>>>> 8fec53f (Start the formalization of erhl)
 Proof.
 pose GL a := if a is Some a then       μ1 a else 1.
 pose GR b := if b is Some b then Ω ε * μ2 b else 1.
@@ -1032,195 +906,65 @@ have le_μ1 n a : η1 n a <= μ1 a.
 + by rewrite η1E; case: ifP => // _; apply/subpmf_ge0.
 have le_μ2 n b : η2 n b <= μ2 b.
 + by rewrite η2E; case: ifP => // _; apply/subpmf_ge0.
-have hLL n a : rsum (fun b => ηL n (a, b)) <= μ1 a.
-+ by rewrite -dfstE_rsum exlift_dfstL le_μ1.
-have hRR n b : rsum (fun a => ηR n (a, b)) <= μ2 b.
-+ by rewrite -dsndE_rsum exlift_dsndR le_μ2.
+have hLL n a : pmf1 (ηL n) a <= μ1 a by rewrite exlift_dfstL le_μ1.
+have hRR n b : pmf2 (ηR n) b <= μ2 b by rewrite exlift_dsndR le_μ2.
 have hLR n a (b : option B) : ηL n (a, b) <= GR b.
 + case: b => /= [b|]; last by apply/subpmf_le1.
   apply/(le_trans (exlift_leLR _ _ _)).
   rewrite ler_wpM2l ?ge0_Ω // (le_trans _ (le_μ2 n _)) //.
-  rewrite -(exlift_dsndR (elift_dfinrestr _)) -!/(ηR _) dsndE_rsum /=.
-  rewrite (le_trans _ (gerfinseq_rsum (r := [:: Some a]) _ _ _)) //.
-  - by rewrite big_seq1.
-  by apply/esummable_snd.
+  rewrite -(exlift_dsndR (elift_dfinrestr _)) -!/(ηR _).
+  exact: (le_dsnd _ (Some a, b)).
 have hRL n (a : option A) b : ηR n (a, b) <= GL a.
 + case: a => /= [a|]; last by apply/subpmf_le1.
   rewrite (le_trans (exlift_leRL _ _ _)) 1?(le_trans _ (le_μ1 n _)) //.
-  rewrite -(exlift_dfstL (elift_dfinrestr _)) -!/(ηL _) dfstE_rsum /=.
-  rewrite (le_trans _ (gerfinseq_rsum (r := [:: Some b]) _ _ _)) //.
-  - by rewrite big_seq1.
-  by apply/esummable_fst.
-pose FL a n (b : option B) := ηL (ω n) (a, b).
-pose FR b n (a : option A) := ηR (ω n) (a, b).
+  rewrite -(exlift_dfstL (elift_dfinrestr _)) -!/(ηL _).
+  exact: (le_dfst _ (a, Some b)).
+(* Along [ω], every event of [ηL]/[ηR] converges ([pmf_prob_cvg_dom]):   *)
+(* entries are dominated by [GR]/[GL], marginals by [μ1]/[μ2].            *)
+have cvL p : ((fun n => ηL (ω n) p) @ \oo --> ξL p)%classic.
++ by rewrite ξLE; exact: iscvg_ηL.
+have cvR p : ((fun n => ηR (ω n) p) @ \oo --> ξR p)%classic.
++ by rewrite ξRE; exact: iscvg_ηR.
+have prL Y : ((fun n => \P_[ηL (ω n)] Y) @ \oo --> \P_[ξL] Y)%classic.
++ apply: (pmf_prob_cvg_dom cvL sblGR (@subpmf_summable _ _ μ1)) => [n [a b]|n a].
+  - exact: hLR.
+  - exact: hLL.
+have prR Y : ((fun n => \P_[ηR (ω n)] Y) @ \oo --> \P_[ξR] Y)%classic.
++ apply: (pmf_prob_cvg_dom2 cvR sblGl (@subpmf_summable _ _ μ2)) => [n [a b]|n b].
+  - exact: hRL.
+  - exact: hRR.
 exists (ξL, ξR) => /=; split => [a|b|||].
-+ rewrite dfstE_rsum (eq_rsum (g := fun b => limn ((FL a)^~ b))) /=.
-  * by move=> b; rewrite ξLE.
-  transitivity (limn (fun n => rsum (FL a n))).
-  * rewrite (@DCT_swap _ _ (fun b => ξL (a, b)) GR) => //=.
-    - move=> b; rewrite ξLE.
-      exact: (@iscvg_ηL (a, b)).
-<<<<<<< HEAD
-    - by move=> n b; rewrite ger0_norm // (subpmf_ge0, hLR).
-  pose pa := choice.pickle a.
-  have ->: μ1 a = limn (fun n => η1 (ω n) a).
-  * apply/esym/cvg_lim => //; apply: cvg_near_cst.
-    near=> n; rewrite η1E; case: ifPn => // /negP[].
-    suff : a \in E (ω n) by [].
-    rewrite /E seq_fsetE mem_pmap; apply/mapP; exists pa; last first.
-    + by rewrite choice.pickleK.
-    rewrite mem_iota leq0n add0n; apply: (@leq_trans n).
-    + by near: n; apply: nbhs_infty_gt.
-    + by apply/homo_geidfun/homo_ω.
-=======
-    - by move=> n b; rewrite ger0_norm // (ge0_mu, hLR).
-  have ->: μ1 a = limn (fun n => η1 (ω n) a).
-  * by apply/esym/cvg_lim => //; exact: cvg_η1.
->>>>>>> 8fec53f (Start the formalization of erhl)
-  have E1 : (fun n => rsum (FL a n)) = (fun n => η1 (ω n) a).
-  * by apply/funext => n /=; rewrite -dfstE_rsum exlift_dfstL.
-  by rewrite E1.
-+ rewrite dsndE_rsum (eq_rsum (g := fun a => limn ((FR b)^~ a))) /=.
-  * by move=> a; rewrite ξRE.
-  transitivity (limn (fun n => rsum (FR b n))).
-  * rewrite (@DCT_swap _ _ (fun a => ξR (a, b)) GL) => //=.
-    - move=> a; rewrite ξRE.
-      exact: (@iscvg_ηR (a, b)).
-<<<<<<< HEAD
-    - by move=> n a; rewrite ger0_norm // (subpmf_ge0, hRL).
-  pose pb := choice.pickle b.
-  have ->: μ2 b = limn (fun n => η2 (ω n) b).
-  * apply/esym/cvg_lim => //; apply: cvg_near_cst.
-    near=> n; rewrite η2E; case: ifPn => // /negP[].
-    suff : b \in E (ω n) by [].
-    rewrite /E seq_fsetE mem_pmap; apply/mapP; exists pb; last first.
-    + by rewrite choice.pickleK.
-    rewrite mem_iota leq0n add0n; apply: (@leq_trans n).
-    + by near: n; apply: nbhs_infty_gt.
-    + by apply/homo_geidfun/homo_ω.
-  have E2 : (fun n => rsum (FR b n)) = (fun n => η2 (ω n) b).
-  * by apply/funext => n /=; rewrite -dsndE_rsum exlift_dsndR.
-  by rewrite E2.
++ have E n : \P_[ηL (ω n)] [pred p | p.1 \in pred1 a] = η1 (ω n) a.
+  - by rewrite -pmf_prob_margin pmf_prob_pred1 exlift_dfstL.
+  move: (prL [pred p | p.1 \in pred1 a]); rewrite (funext E).
+  rewrite -pmf_prob_margin pmf_prob_pred1 => h.
+  by apply: (cvg_unique _ h (@cvg_η1 a)).
++ have E n : \P_[ηR (ω n)] [pred p | p.2 \in pred1 b] = η2 (ω n) b.
+  - by rewrite -pmf_prob_margin pmf_prob_pred1 exlift_dsndR.
+  move: (prR [pred p | p.2 \in pred1 b]); rewrite (funext E).
+  rewrite -pmf_prob_margin pmf_prob_pred1 => h.
+  by apply: (cvg_unique _ h (@cvg_η2 b)).
 + by move=> a b /dinsupp_dlimK [K] /(_ _ (leqnn _)) /exlift_dsuppL.
 + by move=> a b /dinsupp_dlimK [K] /(_ _ (leqnn _)) /exlift_dsuppR.
-apply/edist_le_supp => //= X subX.
-pose L n : elift.R := \P_[deliftL (ηL (ω n))] X.
-pose R n : elift.R := \P_[deliftR (ηR (ω n))] X.
-=======
-    - by move=> n a; rewrite ger0_norm // (ge0_mu, hRL).
-  have ->: μ2 b = limn (fun n => η2 (ω n) b).
-  * by apply/esym/cvg_lim => //; exact: cvg_η2.
-  have E2 : (fun n => rsum (FR b n)) = (fun n => η2 (ω n) b).
-  * by apply/funext => n /=; rewrite -dsndE_rsum exlift_dsndR.
-  by rewrite E2.
-+ by move=> a b /dinsupp_dlim [K] /(_ _ (leqnn _)) /exlift_dsuppL.
-+ by move=> a b /dinsupp_dlim [K] /(_ _ (leqnn _)) /exlift_dsuppR.
 apply/(edist_le_supp gt0_Ω) => //= X subX.
 (* [Rr], not [R]: [R] is the ambient [realType] section variable. *)
 pose L  n : R := \P_[deliftL (ηL (ω n))] X.
 pose Rr n : R := \P_[deliftR (ηR (ω n))] X.
->>>>>>> 8fec53f (Start the formalization of erhl)
-have sliceL : forall (ν : distr (A * option B)) (a : option A),
-    esummable [set: option B]
-      (EFin \o (fun b => (X (a, b))%:R * deliftL ν (a, b))).
-* by move=> ν a; apply: esummable_condl; exact: (esummable_fst (deliftL ν) a).
-have prL : forall ν : distr (A * option B), \P_[deliftL ν] X
-         = rsum (fun a => rsum (fun b => (X (a, b))%:R * deliftL ν (a, b))).
-* move=> ν; rewrite prE_rsum.
-  rewrite (rsum_pair (f := fun ab => (X ab)%:R * deliftL ν ab)) //.
-  by move=> ab; rewrite mulr_ge0 ?ler0n ?subpmf_ge0.
+(* [deliftL]/[deliftR] are push-forwards: pull [X] back along them. *)
 have cvgL: (L @ \oo --> \P_[deliftL ξL] X)%classic.
-* pose F n a b := (X (a, b))%:R * (deliftL (ηL (ω n)) (a, b)).
-  have -> : L = (fun n => rsum (fun a => rsum (fun b => F n a b))).
-  - by apply/funext => n; rewrite /L prL.
-  rewrite prL; apply/(@DCT_ncvg _ _
-    (fun a => rsum (fun b => (X (a, b))%:R * deliftL ξL (a, b))) GL) => //=.
-  - move=> a; apply/(@DCT_ncvg _ _
-      (fun b => (X (a, b))%:R * deliftL ξL (a, b)) GR) => //=.
-    + move=> b; rewrite /F; apply: cvgZl; case: a => /= [a|].
-      * have -> : (fun n => deliftL (ηL (ω n)) (Some a, b))
-                = (fun n => ηL (ω n) (a, b)).
-        - by apply/funext => n; rewrite deliftLE.
-        rewrite deliftLE ξLE.
-        exact: (@iscvg_ηL (a, b)).
-      * have -> : (fun n => deliftL (ηL (ω n)) (None, b)) = (fun _ : nat => 0).
-        - by apply/funext => n; rewrite deliftLE.
-        by rewrite deliftLE; exact: cvg_cst.
-    + move=> n b; rewrite /F ger0_norm ?mulr_ge0 ?(ler0n, subpmf_ge0) //.
-      rewrite (@le_trans _ _ (deliftL (ηL (ω n)) (a, b))) //.
-      * by rewrite ler_piMl ?subpmf_ge0 // lern1 leq_b1.
-      case: a => /= [a|]; first by rewrite deliftLE hLR.
-      rewrite deliftLE /= /GR; case: b => /= [b|].
-      * by rewrite mulr_ge0 ?(subpmf_ge0, ge0_Ω).
-      * by rewrite ler01.
-  - move=> n a; rewrite ger0_norm; first by
-      apply: ge0_rsum => b; rewrite /F mulr_ge0 ?ler0n ?subpmf_ge0.
-    case: a => /=.
-    + move=> a; apply: (le_trans _ (hLL (ω n) a)); apply: le_rsum.
-      * move=> b; rewrite /F deliftLE mulr_ge0 ?ler0n ?subpmf_ge0 //=.
-        by rewrite ler_piMl ?subpmf_ge0 // lern1 leq_b1.
-      * by apply/esummable_fst.
-    + rewrite (eq_rsum (g := fun _ : option B => 0)) ?rsum0 ?ler01 //.
-      by move=> b; rewrite /F deliftLE mulr0.
-have sliceR : forall (ν : distr (option A * B)) (b : option B),
-    esummable [set: option A]
-      (EFin \o (fun a => (X (a, b))%:R * deliftR ν (a, b))).
-* by move=> ν b; apply: esummable_condl; exact: (esummable_snd (deliftR ν) b).
-have prR : forall ν : distr (option A * B), \P_[deliftR ν] X
-         = rsum (fun b => rsum (fun a => (X (a, b))%:R * deliftR ν (a, b))).
-* move=> ν; rewrite prE_rsum.
-  rewrite (rsum_pair_swap (f := fun ab => (X ab)%:R * deliftR ν ab)) //.
-<<<<<<< HEAD
-  by move=> ab; rewrite mulr_ge0 ?ler0n ?subpmf_ge0.
-have cvgR: (R @ \oo --> \P_[deliftR ξR] X)%classic.
-=======
-  by move=> ab; rewrite mulr_ge0 ?ler0n ?ge0_mu.
+* have -> : L = (fun n => \P_[ηL (ω n)] [pred x | (Some x.1, x.2) \in X]).
+  - by apply/funext => n; rewrite /L /deliftL pmf_prob_margin.
+  by rewrite /deliftL pmf_prob_margin; exact: prL.
 have cvgR: (Rr @ \oo --> \P_[deliftR ξR] X)%classic.
->>>>>>> 8fec53f (Start the formalization of erhl)
-* pose F n a b := (X (a, b))%:R * (deliftR (ηR (ω n)) (a, b)).
-  have -> : Rr = (fun n => rsum (fun b => rsum (fun a => F n a b))).
-  - by apply/funext => n; rewrite /Rr prR.
-  rewrite prR; apply/(@DCT_ncvg _ _
-    (fun b => rsum (fun a => (X (a, b))%:R * deliftR ξR (a, b))) GR) => //=.
-  - move=> b; apply/(@DCT_ncvg _ _
-      (fun a => (X (a, b))%:R * deliftR ξR (a, b)) GL) => //=.
-    + move=> a; rewrite /F; apply: cvgZl; case: b => /= [b|].
-      * have -> : (fun n => deliftR (ηR (ω n)) (a, Some b))
-                = (fun n => ηR (ω n) (a, b)).
-        - by apply/funext => n; rewrite deliftRE.
-        rewrite deliftRE ξRE.
-        exact: (@iscvg_ηR (a, b)).
-      * have -> : (fun n => deliftR (ηR (ω n)) (a, None)) = (fun _ : nat => 0).
-        - by apply/funext => n; rewrite deliftRE.
-        by rewrite deliftRE; exact: cvg_cst.
-    + move=> n a; rewrite /F ger0_norm ?mulr_ge0 ?(ler0n, subpmf_ge0) //.
-      rewrite (@le_trans _ _ (deliftR (ηR (ω n)) (a, b))) //.
-      * by rewrite ler_piMl ?subpmf_ge0 // lern1 leq_b1.
-      case: b => /= [b|]; first by rewrite deliftRE hRL.
-      rewrite deliftRE /= /GL; case: a => /= [a|].
-      * by rewrite subpmf_ge0. * by rewrite ler01.
-  - move=> n b; rewrite ger0_norm; first by
-      apply: ge0_rsum => a; rewrite /F mulr_ge0 ?ler0n ?subpmf_ge0.
-    case: b => /=.
-    + move=> b; apply/(@le_trans _ _ (μ2 b)); last first.
-      * by rewrite ler_peMl // Ω_ge1.
-      apply: (le_trans _ (hRR (ω n) b)); apply: le_rsum.
-      * move=> a; rewrite /F deliftRE mulr_ge0 ?ler0n ?subpmf_ge0 //=.
-        by rewrite ler_piMl ?subpmf_ge0 // lern1 leq_b1.
-      * by apply/esummable_snd.
-    + rewrite (eq_rsum (g := fun _ : option A => 0)) ?rsum0 ?ler01 //.
-      by move=> a; rewrite /F deliftRE mulr0.
+* have -> : Rr = (fun n => \P_[ηR (ω n)] [pred x | (x.1, Some x.2) \in X]).
+  - by apply/funext => n; rewrite /Rr /deliftR pmf_prob_margin.
+  by rewrite /deliftR pmf_prob_margin; exact: prR.
 rewrite addrC -lerBlDr.
 suff cvgΔ: (Δ @ \oo --> δ)%classic.
 * have cvgΔω : ((Δ \o ω) @ \oo --> δ)%classic.
   - exact: (cvg_comp ω Δ (cvg_homo_oo homo_ω) cvgΔ).
-<<<<<<< HEAD
   apply: (ler_cvg_to (F := (\oo)%classic)
-            (f := fun n => L n - Ω ε * R n) (g := Δ \o ω)
-=======
-  apply: (ler_cvg_to (a := (\oo)%classic)
             (f := fun n => L n - Ω ε * Rr n) (g := Δ \o ω)
->>>>>>> 8fec53f (Start the formalization of erhl)
             (l := \P_[deliftL ξL] X - Ω ε * \P_[deliftR ξR] X) (l' := δ)).
   - exact: (cvgnB cvgL (cvgZl (c := Ω ε) cvgR)).
   - exact: cvgΔω.
@@ -1230,18 +974,9 @@ suff cvgΔ: (Δ @ \oo --> δ)%classic.
 suff hp : ((fun n => \P_[μ2] (predC (mem (cB n)))) @ \oo --> 0)%classic.
 * have h := cvgnD (cvgZl (c := Ω ε) hp) (cvg_cst (F := (\oo)%classic) δ).
   by rewrite mulr0 add0r in h; exact: h.
-have -> : (fun n => \P_[μ2] (predC (mem (cB n))))
-        = (fun n => rsum (fun b => ((predC (mem (cB n))) b)%:R * μ2 b)).
-* by apply/funext => n; rewrite prE_rsum.
-rewrite -(@rsum0 _ B); apply/(DCT_ncvg (g := μ2)) => //=.
-* (* off the support the summand is [0] outright; on it, [exhB] kills the *)
-  (* indicator from some rank on.                                        *)
-  move=> b; case/boolP: (b \in dinsupp μ2) => [/exhB[N hN]|/dinsuppPn h0].
-  - apply: cvg_near_cst; near=> n.
-    by rewrite /= (hN n) /= ?mul0r //; near: n; apply: nbhs_infty_ge.
-  by apply: cvg_near_cst; apply: nearW => n; rewrite h0 mulr0.
-* move=> n b; rewrite ger0_norm ?mulr_ge0 ?ler0n //.
-  by rewrite ler_piMl // lern1 leq_b1.
+(* on the support, [exhB] puts [b] into [cB n] from some rank on *)
+rewrite -(pmf_prob_pred0 μ2); apply: pmf_prob_cvg => b /exhB[N hN].
+by near=> n; rewrite !inE (hN n) //; near: n; apply: nbhs_infty_ge.
 Unshelve. all: end_near. Qed.
 End CountableStrassen.
 

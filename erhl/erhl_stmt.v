@@ -1,11 +1,13 @@
 From HB                 Require Import structures.
 From mathcomp           Require Import boot order algebra.
 From mathcomp.classical Require Import boolp classical_sets.
+From mathcomp.classical Require Import unstable.
 From mathcomp.reals     Require Import reals constructive_ereal.
-From mathcomp.analysis  Require Import esum ereal counting_distr.
+From mathcomp.analysis  Require Import esum ereal subpmf
+  probability_measure random_variable.
 From mathcomp.analysis  Require Import sequences normedtype topology.
 From mathcomp           Require finmap.
-From xhl                Require Import misc rsum.
+From xhl                Require Import misc subpmf_ext.
 From xhl.pwhile         Require Import notations inhabited mem pwhile psemantic passn range.
 From xhl.prhl           Require Import prhl.
 From xhl.ehl            Require Import ehl_stmt.
@@ -19,6 +21,7 @@ Local Open Scope syn_scope.
 Local Open Scope mem_scope.
 Local Open Scope sem_scope.
 Local Open Scope classical_set_scope.
+Local Open Scope subpmf_scope.
 
 Local Open Scope ereal_dual_scope.
 
@@ -28,7 +31,7 @@ Local Open Scope ereal_dual_scope.
 Section erhl.
 Context {R : realType}.
 
-Local Notation Distr T := {distr T%type / R}.
+Local Notation Distr T := R.-pmf T%type.
 
 (* ==================================================================== *)
 (* Relational pre- and post-expectations                                 *)
@@ -76,7 +79,7 @@ Definition rimage (Rl : rel M) (M : assn) : assn :=
 (* Expectation through [slift]: the mass parked on (None, None) is        *)
 (* invisible to [rstar], so nothing is lost.                              *)
 Lemma espe_slift (nu : Distr (M * M)%type) (g : rcond) :
-  (forall m, (0 <= g m)%E) -> espe (slift nu) (rstar g) = espe nu g.
+  (forall m, (0 <= g m)%E) -> \E_(slift nu) [rstar g] = \E_(nu) [g].
 Proof.
 move=> hg.
 have hpos : forall o : option (M * M)%type,
@@ -86,37 +89,37 @@ have hpos : forall o : option (M * M)%type,
 have hnone : (rstar g \o (fun o' => if o' is Some p then (Some p.1, Some p.2)
                                     else (@None M, @None M))) None = 0%E.
 + by [].
-transitivity (espe (dstar nu)
-  (rstar g \o (fun o' => if o' is Some p then (Some p.1, Some p.2)
-                         else (@None M, @None M)))).
-+ by rewrite /slift; apply: eexp_dmargin => p; exact: ge0_rstar.
+transitivity (\E_(dstar nu)
+  [rstar g \o (fun o' => if o' is Some p then (Some p.1, Some p.2)
+                         else (@None M, @None M))]).
++ by rewrite /slift; apply: expectation_dmargin => p; exact: ge0_rstar.
 rewrite (espe_dstar _ _ hpos hnone).
-by apply: eexp_eq; case=> a b.
+by apply: expectation_eq; case=> a b.
 Qed.
 
 (* A star-coupling all of whose mass has [None] on the left sees nothing  *)
 (* of the post-expectation.  Note this needs no sign condition on [g] --  *)
 (* which is what lets [erhl_abort] hold for an arbitrary post.            *)
 Lemma espe_rstar_left0 (mu : Distr (option M)) (g : rcond) :
-  espe (dmargin (fun o => (@None M, o)) mu) (rstar g) = 0%E.
+  \E_(pmf_margin (fun o => (@None M, o)) mu) [rstar g] = 0%E.
 Proof.
-rewrite /espe -[RHS](@esum0 R (option M * option M)%type [set: _]).
+rewrite expectation_pmfE -[RHS](@esum0 R (option M * option M)%type [set: _]).
 apply: eq_esum; case=> [[a|] b] _ /=; last by rewrite /rstar mul0e.
-have -> : dmargin (fun o => (@None M, o)) mu (Some a, b) = 0.
-+ rewrite dmarginE dletE_rsum -[RHS](@rsum0 R (option M)).
-  by apply: eq_rsum => o; rewrite dunit1E xpair_eqE /= mulr0.
+have -> : pmf_margin (fun o => (@None M, o)) mu (Some a, b) = 0.
++ rewrite -pmf_prob_pred1 pmf_prob_margin -[RHS](pmf_prob_pred0 mu).
+  by apply: eq_pmf_prob => o; rewrite !inE xpair_eqE.
 by rewrite mule0.
 Qed.
 
 Lemma espe_rstar_right0 (mu : Distr (option M)) (g : rcond) :
-  espe (dmargin (fun o => (o, @None M)) mu) (rstar g) = 0%E.
+  \E_(pmf_margin (fun o => (o, @None M)) mu) [rstar g] = 0%E.
 Proof.
-rewrite /espe -[RHS](@esum0 R (option M * option M)%type [set: _]).
+rewrite expectation_pmfE -[RHS](@esum0 R (option M * option M)%type [set: _]).
 apply: eq_esum; case=> [[a|] [b|]] _; rewrite /rstar /=;
   try by rewrite mul0e.
-have -> : dmargin (fun o => (o, @None M)) mu (Some a, Some b) = 0.
-+ rewrite dmarginE dletE_rsum -[RHS](@rsum0 R (option M)).
-  by apply: eq_rsum => o; rewrite dunit1E xpair_eqE /= andbF mulr0.
+have -> : pmf_margin (fun o => (o, @None M)) mu (Some a, Some b) = 0.
++ rewrite -pmf_prob_pred1 pmf_prob_margin -[RHS](pmf_prob_pred0 mu).
+  by apply: eq_pmf_prob => o; rewrite !inE xpair_eqE andbF.
 by rewrite mule0.
 Qed.
 
@@ -124,40 +127,40 @@ Qed.
 (* goes through [eexp_dmargin].                                             *)
 Lemma espe_dswap (nu : Distr (option M * option M)%type) (g : rcond) :
   (forall m, (0 <= g m)%E) ->
-  espe (dswap nu) (rstar g) = espe nu (rstar (rswap g)).
+  \E_(pmf_swap nu) [rstar g] = \E_(nu) [rstar (rswap g)].
 Proof.
 move=> hg.
-have -> : espe (dswap nu) (rstar g)
-        = espe nu (rstar g \o (fun xy : option M * option M => (xy.2, xy.1))).
-+ by rewrite /dswap; apply: eexp_dmargin => p; exact: ge0_rstar.
-by apply: eexp_eq; case=> [[a|] [b|]]; rewrite /comp /rstar /rswap.
+have -> : \E_(pmf_swap nu) [rstar g]
+        = \E_(nu) [rstar g \o (fun xy : option M * option M => (xy.2, xy.1))].
++ by rewrite /pmf_swap; apply: expectation_dmargin => p; exact: ge0_rstar.
+by apply: expectation_eq; case=> [[a|] [b|]]; rewrite /comp /rstar /rswap.
 Qed.
 
 Lemma espe_dmargin_rstar (nu : Distr (option M * option M)%type)
     (k1 k2 : M -> M) (g : rcond) :
   (forall m, (0 <= g m)%E) ->
-  espe (dmargin (fun p => (omap k1 p.1, omap k2 p.2)) nu) (rstar g)
-  = espe nu (rstar (fun m' : rmem => g (k1 m'.1, k2 m'.2))).
+  \E_(pmf_margin (fun p => (omap k1 p.1, omap k2 p.2)) nu) [rstar g]
+  = \E_(nu) [rstar (fun m' : rmem => g (k1 m'.1, k2 m'.2))].
 Proof.
 move=> hg.
-have -> : espe (dmargin (fun p => (omap k1 p.1, omap k2 p.2)) nu) (rstar g)
-        = espe nu (rstar g \o (fun p => (omap k1 p.1, omap k2 p.2))).
-+ by apply: eexp_dmargin => p; exact: ge0_rstar.
-by apply: eexp_eq; case=> [[a|] [b|]]; rewrite /comp /rstar.
+have -> : \E_(pmf_margin (fun p => (omap k1 p.1, omap k2 p.2)) nu) [rstar g]
+        = \E_(nu) [rstar g \o (fun p => (omap k1 p.1, omap k2 p.2))].
++ by apply: expectation_dmargin => p; exact: ge0_rstar.
+by apply: expectation_eq; case=> [[a|] [b|]]; rewrite /comp /rstar.
 Qed.
 
 (* [rstar] is additive, and so is [espe] on non-negative integrands. *)
 Lemma espe_rstarD (nu : Distr (option M * option M)%type)
     (r1 r2 : rcond) :
   (forall m, (0 <= r1 m)%E) -> (forall m, (0 <= r2 m)%E) ->
-  espe nu (rstar (fun m => (r1 m + r2 m)%E))
-  = (espe nu (rstar r1) + espe nu (rstar r2))%E.
+  \E_(nu) [rstar (fun m => (r1 m + r2 m)%E)]
+  = (\E_(nu) [rstar r1] + \E_(nu) [rstar r2])%E.
 Proof.
-move=> hA hB; rewrite /espe -esumD.
+move=> hA hB; rewrite !expectation_pmfE -esumD.
 + by move=> p _; apply: mule_ge0; [apply: ge0_rstar; exact: hA
-                                 | rewrite lee_fin ge0_mu].
+                                 | rewrite lee_fin subpmf_ge0].
 + by move=> p _; apply: mule_ge0; [apply: ge0_rstar; exact: hB
-                                 | rewrite lee_fin ge0_mu].
+                                 | rewrite lee_fin subpmf_ge0].
 apply: eq_esum; case=> [[a|] [b|]] _; rewrite /rstar /=;
   try by rewrite mul0e adde0.
 have hAb : (0 <= r1 (a, b))%E by exact: hA.
@@ -184,7 +187,7 @@ Lemma strassen_deficiency
   dweight D1 = 1 -> dweight D2 = 1 -> 0 <= delta ->
   (forall M : pred M, \P_[D1] M <= \P_[D2] (rimage Rl M) + delta) ->
   exists2 nu, scoupling D1 D2 nu &
-    (espe nu (rstar (fun m' : rmem => ((~~ Rl m'.1 m'.2)%:R)%:E))
+    (\E_(nu) [rstar (fun m' : rmem => ((~~ Rl m'.1 m'.2)%:R)%:E)]
        <= delta%:E)%E.
 Proof.
 move=> w1 w2 hd hM.
@@ -199,11 +202,11 @@ have hM' : forall M : pred M,
       by exists x.
     move/asboolP => [x hx hxy]; apply/asboolP.
     by exists x; apply/andP; split.
-   by rewrite -(@eq_pr _ _ _ _ D2 e); exact: hM p.
+   by rewrite -(@eq_pmf_prob _ _ _ _ D2 e); exact: hM p.
 have [kap [hf hs] hle] := strassen_coupling w1 w2 hd hM'.
 exists (slift kap); first exact: scoupling_slift.
 rewrite espe_slift; first by move=> m'; rewrite lee_fin ler0n.
-rewrite espe_indic lee_fin.
+rewrite expectation_pmf_prob lee_fin.
 exact: hle.
 Qed.
 
@@ -229,13 +232,13 @@ Implicit Types (f g : rcond) (c d : cmd) (ps : psi).
 Definition erhl_ ps f c d g :=
   forall m : rmem, exists2 nu,
       scoupling (ssem_ ps c m.1) (ssem_ ps d m.2) nu
-    & (espe nu (rstar g) <= f m)%E.
+    & (\E_(nu) [rstar g] <= f m)%E.
 
 (* Generic (Z-free) judgment: the post may read the initial memories. *)
 Definition kerhl_ (ps:psi) f c d (g : rcond2) :=
   forall m : rmem, exists2 nu,
       scoupling (ssem_ ps c m.1) (ssem_ ps d m.2) nu
-    & (espe nu (rstar (g m)) <= f m)%E.
+    & (\E_(nu) [rstar (g m)] <= f m)%E.
 
 (* Lemma 4.2: the same, phrased with the infimum [psi#]. *)
 Definition scouplings (d1 d2 : Distr M) :
@@ -243,7 +246,7 @@ Definition scouplings (d1 d2 : Distr M) :
   [set nu | scoupling d1 d2 nu].
 
 Definition psharp g (d1 d2 : Distr M) : \bar R :=
-  ereal_inf [set espe nu (rstar g) | nu in scouplings d1 d2].
+  ereal_inf [set \E_(nu) [rstar g] | nu in scouplings d1 d2].
 
 Definition ierhl_ ps f c d g :=
   forall m : rmem, (psharp g (ssem_ ps c m.1) (ssem_ ps d m.2) <= f m)%E.
@@ -264,14 +267,14 @@ Qed.
 
 Lemma psharp_lbound (D1 D2 : Distr M) (g : rcond)
     (nu : Distr (option M * option M)%type) :
-  scoupling D1 D2 nu -> (psharp g D1 D2 <= espe nu (rstar g))%E.
+  scoupling D1 D2 nu -> (psharp g D1 D2 <= \E_(nu) [rstar g])%E.
 Proof. by move=> h; apply: ereal_inf_lbound; exists nu. Qed.
 
 Lemma ge0_espe_rstar (nu : Distr (option M * option M)%type) (g : rcond) :
-  (forall m, (0 <= g m)%E) -> (0 <= espe nu (rstar g))%E.
+  (forall m, (0 <= g m)%E) -> (0 <= \E_(nu) [rstar g])%E.
 Proof.
-move=> hg; apply: esum_ge0 => p _.
-by apply: mule_ge0; [apply: ge0_rstar | rewrite lee_fin ge0_mu].
+move=> hg; rewrite expectation_pmfE; apply: esum_ge0 => p _.
+by apply: mule_ge0; [apply: ge0_rstar | rewrite lee_fin subpmf_ge0].
 Qed.
 
 (* --------------------------------------------------------------------- *)
@@ -280,10 +283,10 @@ Qed.
 (* From a sequence of star-couplings whose marginals converge pointwise,  *)
 (* [dcompact] extracts a pointwise-convergent subsequence; its limit is   *)
 (* again a star-coupling, and the objective is lower semicontinuous along *)
-(* it.  Two things do the work.  [dlim_weight1] (rsum.v) says no mass     *)
-(* escapes -- which is where the fullness of [dstar _] is used, and which *)
-(* Fatou alone could never give, since Fatou only ever yields [<=].  The  *)
-(* pinching lemma [le_rsum_eqP] then upgrades the two marginal            *)
+(* it.  Two things do the work.  [dlim_weight1] (subpmf_ext.v) says no    *)
+(* mass escapes -- which is where the fullness of [dstar _] is used, and  *)
+(* which Fatou alone could never give, since Fatou only ever yields [<=]. *)
+(* The pinching lemma [le_pmf_eq] then upgrades the two marginal          *)
 (* inequalities to equalities.  Only the last step uses [espe_fatou].     *)
 Lemma scoupling_lim (mu1 mu2 : nat -> Distr M) (D1 D2 : Distr M)
     (nu : nat -> Distr (option M * option M)%type) (g : rcond) :
@@ -293,15 +296,15 @@ Lemma scoupling_lim (mu1 mu2 : nat -> Distr M) (D1 D2 : Distr M)
   (forall m, (0 <= g m)%E) ->
   exists2 nu0, scoupling D1 D2 nu0 &
     exists2 omega : nat -> nat, {homo omega : x y / (x < y)%N} &
-      (espe nu0 (rstar g)
-         <= limn_einf (fun n => espe (nu (omega n)) (rstar g)))%E.
+      (\E_(nu0) [rstar g]
+         <= limn_einf (fun n => \E_(nu (omega n)) [rstar g]))%E.
 Proof.
 move=> hnu c1 c2 hg.
 have [omega homo_om cvom] := dcompact nu.
-pose nu0 := dlim (fun n => nu (omega n)).
-have hf : forall n, dfst (nu (omega n)) = dstar (mu1 (omega n)).
+pose nu0 := pmf_lim (fun n => nu (omega n)).
+have hf : forall n, pmf1 (nu (omega n)) = dstar (mu1 (omega n)).
 + by move=> n; case: (hnu (omega n)).
-have hs : forall n, dsnd (nu (omega n)) = dstar (mu2 (omega n)).
+have hs : forall n, pmf2 (nu (omega n)) = dstar (mu2 (omega n)).
 + by move=> n; case: (hnu (omega n)).
 have c1' : forall a, ((fun n => dstar (mu1 (omega n)) a) @ \oo
                         --> dstar D1 a)%classic.
@@ -313,24 +316,23 @@ have c2' : forall b, ((fun n => dstar (mu2 (omega n)) b) @ \oo
 + move=> b.
   by apply: (cvg_comp omega (fun k => dstar (mu2 k) b)
                (cvg_homo_oo homo_om) (c2 b)).
-have cf : forall a, ((fun n => dfst (nu (omega n)) a) @ \oo
+have cf : forall a, ((fun n => pmf1 (nu (omega n)) a) @ \oo
                         --> dstar D1 a)%classic.
-+ move=> a; have -> : ((fun n => dfst (nu (omega n)) a) @ \oo)
++ move=> a; have -> : ((fun n => pmf1 (nu (omega n)) a) @ \oo)
                     = ((fun n => dstar (mu1 (omega n)) a) @ \oo).
   - by apply: near_eq_cvg_eq; apply: nearW => n; rewrite hf.
   exact: c1' a.
-have cs : forall b, ((fun n => dsnd (nu (omega n)) b) @ \oo
+have cs : forall b, ((fun n => pmf2 (nu (omega n)) b) @ \oo
                         --> dstar D2 b)%classic.
-+ move=> b; have -> : ((fun n => dsnd (nu (omega n)) b) @ \oo)
++ move=> b; have -> : ((fun n => pmf2 (nu (omega n)) b) @ \oo)
                     = ((fun n => dstar (mu2 (omega n)) b) @ \oo).
   - by apply: near_eq_cvg_eq; apply: nearW => n; rewrite hs.
   exact: c2' b.
 have wt : dweight nu0 = 1.
 + by apply: (dlim_weight1 (dweight_dstar D1) (dweight_dstar D2) cf cs cvom).
 (* the two marginal inequalities, from finite partial sums *)
-have le1 : forall a, dfst nu0 a <= dstar D1 a.
-+ move=> a; rewrite dfstE_rsum; apply: rsum_le; first by move=> b; exact: ge0_mu.
-  move=> J uJ.
+have le1 : forall a, pmf1 nu0 a <= dstar D1 a.
++ move=> a; apply: pmf1_le => J uJ.
   have cvJ : ((fun n => \sum_(b <- J) nu (omega n) (a, b)) @ \oo
                 --> \sum_(b <- J) nu0 (a, b))%classic.
   + by apply: cvg_bigseq => b; exact: cvg_dlim_pt.
@@ -340,9 +342,8 @@ have le1 : forall a, dfst nu0 a <= dstar D1 a.
   have : \sum_(b <- J) nu0 (a, b) <= dstar D1 a
     by exact: (ler_cvg_to cvJ (c1' a) hnear).
   by [].
-have le2 : forall b, dsnd nu0 b <= dstar D2 b.
-+ move=> b; rewrite dsndE_rsum; apply: rsum_le; first by move=> a; exact: ge0_mu.
-  move=> J uJ.
+have le2 : forall b, pmf2 nu0 b <= dstar D2 b.
++ move=> b; apply: pmf2_le => J uJ.
   have cvJ : ((fun n => \sum_(a <- J) nu (omega n) (a, b)) @ \oo
                 --> \sum_(a <- J) nu0 (a, b))%classic.
   + by apply: cvg_bigseq => a; exact: cvg_dlim_pt.
@@ -353,21 +354,15 @@ have le2 : forall b, dsnd nu0 b <= dstar D2 b.
     by exact: (ler_cvg_to cvJ (c2' b) hnear).
   by [].
 (* mass preservation pinches them into equalities *)
-have hfst : dfst nu0 = dstar D1.
-+ apply/distr_eqP; apply: (le_rsum_eqP (g := dstar D1)).
-  - by move=> a; rewrite ge0_mu /= le1.
-  - exact: summable_mu.
-  have e1 : rsum (dfst nu0) = 1 by rewrite -dweightE dweight_dfst wt.
-  by rewrite e1 -dweightE dweight_dstar.
-have hsnd : dsnd nu0 = dstar D2.
-+ apply/distr_eqP; apply: (le_rsum_eqP (g := dstar D2)).
-  - by move=> b; rewrite ge0_mu /= le2.
-  - exact: summable_mu.
-  have e2 : rsum (dsnd nu0) = 1 by rewrite -dweightE dweight_dsnd wt.
-  by rewrite e2 -dweightE dweight_dstar.
+have hfst : pmf1 nu0 = dstar D1.
++ apply/subpmf_eqP; apply: le_pmf_eq; first exact: le1.
+  by rewrite dweight_dfst wt dweight_dstar lexx.
+have hsnd : pmf2 nu0 = dstar D2.
++ apply/subpmf_eqP; apply: le_pmf_eq; first exact: le2.
+  by rewrite dweight_dsnd wt dweight_dstar lexx.
 exists nu0; first by split.
 exists omega => //.
-by apply: espe_fatou => p; apply: ge0_rstar.
+by apply: expectation_fatou => p; apply: ge0_rstar.
 Qed.
 
 (* The non-negativity hypothesis is NOT cosmetic: [esum] on a signed      *)
@@ -376,7 +371,7 @@ Qed.
 (* meaningful when both parts diverge).                                   *)
 Lemma psharp_attained (D1 D2 : Distr M) (g : rcond) :
   (forall m, (0 <= g m)%E) ->
-  exists2 nu, scoupling D1 D2 nu & espe nu (rstar g) = psharp g D1 D2.
+  exists2 nu, scoupling D1 D2 nu & \E_(nu) [rstar g] = psharp g D1 D2.
 Proof.
 move=> hg.
 have h0 : (0 <= psharp g D1 D2)%E.
@@ -391,7 +386,7 @@ have [c hcE] : exists c : R, psharp g D1 D2 = c%:E.
 + by exists (fine (psharp g D1 D2)); rewrite fineK.
 (* a minimising sequence, with harmonic error *)
 have hseq : forall n : nat, exists nu, scoupling D1 D2 nu
-              /\ (espe nu (rstar g) <= (c + harmonic n)%:E)%E.
+              /\ (\E_(nu) [rstar g] <= (c + harmonic n)%:E)%E.
 + move=> n.
   have [x [nu hnu <-] hlt] := lb_ereal_inf_adherent (harmonic_gt0 n) hfn.
   by exists nu; split=> //; apply: ltW; rewrite EFinD -hcE.
@@ -415,7 +410,7 @@ Qed.
 
 (* The [->] half of Lemma 4.2 needs no hypothesis. *)
 Lemma erhl_ierhl_ptL (D1 D2 : Distr M) (g : rcond) (r : \bar R) :
-  (exists2 nu, scoupling D1 D2 nu & (espe nu (rstar g) <= r)%E) ->
+  (exists2 nu, scoupling D1 D2 nu & (\E_(nu) [rstar g] <= r)%E) ->
   (psharp g D1 D2 <= r)%E.
 Proof.
 by case=> nu hnu hle; apply: (le_trans _ hle); exact: psharp_lbound.
@@ -424,7 +419,7 @@ Qed.
 (* Lemma 4.2, pointwise in the pair of output distributions. *)
 Lemma erhl_ierhl_pt (D1 D2 : Distr M) (g : rcond) (r : \bar R) :
   (forall m, (0 <= g m)%E) ->
-  ((exists2 nu, scoupling D1 D2 nu & (espe nu (rstar g) <= r)%E)
+  ((exists2 nu, scoupling D1 D2 nu & (\E_(nu) [rstar g] <= r)%E)
    <-> (psharp g D1 D2 <= r)%E).
 Proof.
 move=> hg; split=> [h|h]; first exact: erhl_ierhl_ptL.
@@ -455,18 +450,18 @@ Lemma psharp_dlim (mu1 mu2 : nat -> Distr M) (g : rcond)
   (forall n p, (n <= p)%N -> mu2 n <=1 mu2 p) ->
   (forall m, (0 <= g m)%E) ->
   (forall n, (psharp g (mu1 n) (mu2 n) <= r)%E) ->
-  (psharp g (dlim mu1) (dlim mu2) <= r)%E.
+  (psharp g (pmf_lim mu1) (pmf_lim mu2) <= r)%E.
 Proof.
 move=> h1 h2 hg hb.
 have hseq : forall n, exists nu, scoupling (mu1 n) (mu2 n) nu
-              /\ (espe nu (rstar g) <= r)%E.
+              /\ (\E_(nu) [rstar g] <= r)%E.
 + move=> n; have [nu hnu heq] := psharp_attained (mu1 n) (mu2 n) g hg.
   by exists nu; split=> //; rewrite heq; exact: hb.
 have [nu hnuP] := choice hseq.
 have [nu0 hnu0 [omega _ hle]] :=
-  scoupling_lim mu1 mu2 (dlim mu1) (dlim mu2) nu g
+  scoupling_lim mu1 mu2 (pmf_lim mu1) (pmf_lim mu2) nu g
     (fun n => proj1 (hnuP n)) (cvg_dstar_dlim mu1 h1) (cvg_dstar_dlim mu2 h2) hg.
-apply: (@le_trans _ _ (espe nu0 (rstar g))); first exact: psharp_lbound.
+apply: (@le_trans _ _ (\E_(nu0) [rstar g])); first exact: psharp_lbound.
 apply: (le_trans hle); apply: limn_einf_le => n.
 exact: (proj2 (hnuP (omega n))).
 Qed.

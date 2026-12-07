@@ -5,7 +5,8 @@ From mathcomp.classical Require Import boolp.
 From mathcomp.classical Require Import unstable.
 From mathcomp.reals     Require Import reals.
 From mathcomp.analysis  Require Import subpmf.
-(* ----------------- *) Require Import passn misc.
+From xhl.pwhile         Require Import passn.
+From xhl                Require Import subpmf_ext misc.
 
 Set   Implicit Arguments.
 Unset Strict Implicit.
