@@ -5,7 +5,7 @@ From mathcomp.classical Require Import unstable.
 From mathcomp.reals Require Import reals.
 From mathcomp.analysis Require Import subpmf ereal esum.
 
-Require Import xbigops misc rsum.
+Require Import xbigops misc esum_ext subpmf_ext.
 
 Set Implicit Arguments.
 Unset Strict Implicit.
@@ -21,20 +21,28 @@ Local Open Scope subpmf_scope.
 Local Notation simpm := Monoid.simpm.
 
 (* ==================================================================== *)
-Parameter (R : realType).
+Section truc.
+  Context {R : realType}.
 
 Local Notation distr T := (R.-pmf T%type).
 
 (* ==================================================================== *)
-Section SensitivityTx.
-Context {R : realType}.
+(* The sensitivity transform.  [Ω] is abstract: any function with these  *)
+(* four properties will do, and everything below is generic in it.  The  *)
+(* intended instance is [expR] (so that [Ω ε = e^ε] is the multiplicative *)
+(* factor of ε-differential privacy), but it is supplied only where ε is  *)
+(* finally fixed -- nothing in this file, nor in strassen.v, depends on   *)
+(* the choice.                                                           *)
+(*                                                                       *)
+(* NOT wrapped in a section of its own: [edist_set] / [edist] below live  *)
+(* outside it, so an [Ω] declared in an inner section would be discharged *)
+(* before they could mention it.                                         *)
+Context (Ω : R -> R).
 
-Parameter Ω : R -> R.
-
-Axiom ΩD     : {morph Ω : x y / x + y >-> x * y}.
-Axiom Ω0     : Ω 0 = 1.
-Axiom mono_Ω : {mono Ω : x y / x <= y >-> x <= y}.
-Axiom gt0_Ω  : forall x, 0 < Ω x.
+Hypothesis ΩD     : {morph Ω : x y / x + y >-> x * y}.
+Hypothesis Ω0     : Ω 0 = 1.
+Hypothesis mono_Ω : {mono Ω : x y / x <= y >-> x <= y}.
+Hypothesis gt0_Ω  : forall x, 0 < Ω x.
 
 Lemma ltr_Ω : {mono Ω : x y / x < y >-> x < y}.
 Proof. by apply/leW_mono/mono_Ω. Qed.
@@ -44,7 +52,6 @@ Proof. by rewrite -Ω0 mono_Ω. Qed.
 
 Lemma ge0_Ω x : 0 <= Ω x.
 Proof. by apply/ltW/gt0_Ω. Qed.
-End SensitivityTx.
 
 (* ==================================================================== *)
 Definition edist_set {A : choiceType} (ε : R) (μ1 μ2 : distr A) :=
@@ -309,115 +316,68 @@ Local Notation elift_r μ :=
    , (forall a b, (Some a, b) \in supp μ.2 -> P (a, b))
    & edist ε (deliftL μ.1) (deliftR μ.2) <= δ].
 
-Local Notation R η := (forall a b,
+(* Named [bnd], not [R]: [R] is now the ambient [realType] section variable. *)
+Local Notation bnd η := (forall a b,
   η.2 (Some a, b) <= η.1 (a, Some b) <= Ω ε * η.2 (Some a, b)).
 
-Lemma elift_bnd : elift ε δ μ1 μ2 P -> { η : T | elift_r η /\ R η }.
+Lemma elift_bnd : elift ε δ μ1 μ2 P -> { η : T | elift_r η /\ bnd η }.
 Proof.
 case=> -[ηL ηR] /= [eqL eqR hSL hSR hD].
-pose ML a b := Num.min (ηL (a, Some b)) (Ω ε * ηR (Some a, b)).
-pose MR a b := Num.min (ηL (a, Some b)) (ηR (Some a, b)).
-pose ξL (ab : _ * _) := let (a, b) := ab in
-  if b is Some b then ML a b else μ1 a - rsum (fun b => ML a b).
-pose ξR (ab : _ * _) := let (a, b) := ab in
-  if a is Some a then MR a b else μ2 b - rsum (fun a => MR a b).
-have ge0_ML a b : 0 <= ML a b.
-+ by rewrite le_min subpmf_ge0 /= mulr_ge0 ?(ge0_Ω, subpmf_ge0).
-have ge0_MR a b : 0 <= MR a b by rewrite le_min !subpmf_ge0.
-(* [pmf1]/[pmf2] are [rsum]s of the corresponding slices *)
-have dfstL a : pmf1 ηL a = rsum (fun y => ηL (a, y)) by rewrite pmf1E.
-have dsndR b : pmf2 ηR b = rsum (fun x => ηR (x, b)) by rewrite pmf2E.
-have sblML a : esummable [set: B] (EFin \o ML a).
-+ apply: (le_esummable (g := fun b => ((Ω ε)%:E * (ηR (Some a, b))%:E)%E)).
-  * move=> b _; rewrite /= lee_fin ge0_ML /= -EFinM lee_fin.
-    by rewrite ge_min lexx orbT.
-  apply: esummableZl => //; exact: (esummable_fst ηR (Some a)).
-have sblMR b : esummable [set: A] (EFin \o MR^~ b).
-+ apply: (le_esummable (g := fun a => (ηL (a, Some b))%:E)).
-  * move=> a _; rewrite /= !lee_fin ge0_MR /=.
-    by rewrite ge_min lexx orTb.
-  exact: ( esummable_snd ηL (Some b)).
-have ge0_ξL a b : 0 <= ξL (a, b).
-+ case: b => [b|] /=; first by apply/ge0_ML.
-  rewrite subr_ge0; apply: rsum_le => [{}b|J uqJ]; first exact: ge0_ML.
-  apply: (@le_trans _ _ (\sum_(j <- J) ηL (a, Some j))).
-  * by apply: ler_sum => {}b _; rewrite ge_min lexx orTb.
-  rewrite -eqL dfstL -(big_map some predT (fun y => ηL (a, y))).
-  apply: gerfinseq_rsum; last exact: (esummable_fst ηL a).
-  * by rewrite map_inj_uniq // => x y [].
-  by move=> ?; exact: subpmf_ge0.
-have ge0_ξR a b : 0 <= ξR (a, b).
-+ case: a => [a|] /=; first by apply/ge0_MR.
-  rewrite subr_ge0; apply: rsum_le => [{}a|J uqJ]; first exact: ge0_MR.
-  apply: (@le_trans _ _ (\sum_(j <- J) ηR (Some j, b))).
-  * by apply: ler_sum => {}a _; rewrite ge_min lexx orbT.
-  rewrite -eqR dsndR -(big_map some predT (fun x => ηR (x, b))).
-  apply: gerfinseq_rsum; last exact: (esummable_snd ηR b).
-  * by rewrite map_inj_uniq // => x y [].
-  by move=> ?; exact: subpmf_ge0.
-have hL: subpmf_sum ξL; first split => /= [[]//|J uqJ].
-+ rewrite (partition_big_seq fst (fun j _ => ξL j)) //=; set K := undup _.
-  rewrite (@le_trans _ _ (\sum_(a <- K) μ1 a)) //; last first.
-  - by rewrite -pmf_prob_mem ?undup_uniq // pmf_prob_le1.
-  apply/ler_sum=> {K} a _; rewrite big_filter.
-  rewrite (eq_bigr (fun i => ξL (a, i.2))).
-  - by case=> x y /= /eqP->.
-  rewrite -big_filter -(big_map _ predT (fun b => ξL (a, b))).
-  set K := map _ _.
-  have sξL : esummable [set: option B] (EFin \o (fun b => ξL (a, b))).
-  * by apply: esummable_optionT; exact: sblML.
-  apply: (le_trans (gerfinseq_rsum _ _ _)).
-  * rewrite map_inj_in_uniq ?filter_uniq //.
-    case=> /= [x1 y1] [x2 y2]; rewrite !mem_filter /=.
-    by move=> /andP[/eqP-> _] /andP[/eqP-> _] <-.
-  * by move=> ?; exact: ge0_ξL.
-  * exact: sξL.
-  rewrite (rsum_option sξL) /=.
-  by rewrite addrCA addrA lerBlDr lerD2l lexx.
-have hR: subpmf_sum ξR; first split => /= [[]//|J uqJ].
-+ rewrite (partition_big_seq snd (fun j _ => ξR j)) //=; set K := undup _.
-  rewrite (@le_trans _ _ (\sum_(b <- K) μ2 b)) //; last first.
-  - by rewrite -pmf_prob_mem ?undup_uniq // pmf_prob_le1.
-  apply/ler_sum=> {K} b _; rewrite big_filter.
-  rewrite (eq_bigr (fun i => ξR (i.1, b))).
-  - by case=> x y /= /eqP->.
-  rewrite -big_filter -(big_map _ predT (fun a => ξR (a, b))).
-  set K := map _ _.
-  have sξR : esummable [set: option A] (EFin \o (fun a => ξR (a, b))).
-  * by apply: esummable_optionT; exact: sblMR.
-  apply: (le_trans (gerfinseq_rsum _ _ _)).
-  * rewrite map_inj_in_uniq ?filter_uniq //.
-    case=> /= [x1 y1] [x2 y2]; rewrite !mem_filter /=.
-    by move=> /andP[/eqP-> _] /andP[/eqP-> _] <-.
-  * by move=> ?; exact: ge0_ξR.
-  * exact: sξR.
-  rewrite (rsum_option sξR) /=.
-  by rewrite addrCA addrA lerBlDr lerD2l lexx.
-pose θL : distr (A * option B) := mksubpmf hL.
-pose θR : distr (option A * B) := mksubpmf hR.
+(* [ML]/[MR] is the part of [ηL]/[ηR] matched by the other witness.  The  *)
+(* rest, [ζL = ηL - ML] / [ζR = ηR - MR], is pushed to the [None]         *)
+(* column/row ([NL]/[NR]), and [θL]/[θR] are the pointwise sums.          *)
+pose ML p := Num.min (ηL p) (Ω ε * deliftR ηR (Some p.1, p.2)).
+pose MR p := Num.min (deliftL ηL (p.1, Some p.2)) (ηR p).
+have ge0_ML p : 0 <= ML p by rewrite le_min subpmf_ge0 mulr_ge0 ?ge0_Ω.
+have ge0_MR p : 0 <= MR p by rewrite le_min !subpmf_ge0.
+have le_ML p : ML p <= ηL p by rewrite ge_min lexx.
+have le_MR p : MR p <= ηR p by rewrite ge_min lexx orbT.
+have hζ (U : choiceType) (η : distr U) (M : U -> R) :
+  (forall p, 0 <= M p) -> (forall p, M p <= η p) -> subpmf_sum (fun p => η p - M p).
++ move=> M0 leM; apply: (subpmf_sum_le (mu := η)) => p.
+  - by rewrite subr_ge0 leM.
+  - by rewrite lerBlDr lerDl M0.
+pose Ld : distr (A * option B) := mksubpmf (subpmf_sum_le ge0_ML le_ML).
+pose Rd : distr (option A * B) := mksubpmf (subpmf_sum_le ge0_MR le_MR).
+pose ζL : distr (A * option B) := mksubpmf (hζ _ _ _ ge0_ML le_ML).
+pose ζR : distr (option A * B) := mksubpmf (hζ _ _ _ ge0_MR le_MR).
+pose NL : distr (A * option B) := pmf_margin (fun p => (p.1, None)) ζL.
+pose NR : distr (option A * B) := pmf_margin (fun p => (None, p.2)) ζR.
+have ηLE p : ηL p = Ld p + ζL p by rewrite /= addrC subrK.
+have ηRE p : ηR p = Rd p + ζR p by rewrite /= addrC subrK.
+have wL : dweight Ld + dweight NL <= 1.
++ rewrite /NL pmf_prob_margin (eq_pmf_prob (B := predT)) //.
+  by rewrite -(pmf_probD _ ηLE) pmf_prob_le1.
+have wR : dweight Rd + dweight NR <= 1.
++ rewrite /NR pmf_prob_margin (eq_pmf_prob (B := predT)) //.
+  by rewrite -(pmf_probD _ ηRE) pmf_prob_le1.
+pose θL : distr (A * option B) := mksubpmf (subpmf_sumD wL).
+pose θR : distr (option A * B) := mksubpmf (subpmf_sumD wR).
+have NLS a b : NL (a, Some b) = 0.
++ by apply: pmf_bind_eq0 => p _; rewrite xpair_eqE /= andbF.
+have NRS a b : NR (Some a, b) = 0.
++ by apply: pmf_bind_eq0 => p _; rewrite xpair_eqE.
+have θLE a b : θL (a, Some b) = Num.min (ηL (a, Some b)) (Ω ε * ηR (Some a, b)).
++ by rewrite -[LHS]/(ML (a, Some b) + NL (a, Some b)) NLS addr0 /ML deliftRE.
+have θRE a b : θR (Some a, b) = Num.min (ηL (a, Some b)) (ηR (Some a, b)).
++ by rewrite -[LHS]/(MR (Some a, b) + NR (Some a, b)) NRS addr0 /MR deliftLE.
 have le1 a b: θR (Some a, b) <= θL (a, Some b).
-+ rewrite /θL /θR /MR /ML le_min ge_min lexx /=.
++ rewrite θLE θRE le_min ge_min lexx /=.
   by rewrite ge_min ler_peMl ?orbT /= ?(subpmf_ge0, Ω_ge1).
 have le2 a b: θL (a, Some b) <= Ω ε * θR (Some a, b).
-+ rewrite minr_pMr ?ge0_Ω // le_min !ge_min.
++ rewrite θLE θRE minr_pMr ?ge0_Ω // le_min !ge_min.
   by rewrite lexx orbT andbT ler_peMl // (subpmf_ge0, Ω_ge1).
 exists (θL, θR); split; [split | by move=> a b; apply/andP].
-+ move=> a.
-  have -> : pmf1 θL a = rsum (fun y => θL (a, y)) by rewrite pmf1E.
-  rewrite (rsum_option (esummable_fst θL a)) /θL /=.
-  by rewrite addrCA subrr addr0.
-+ move=> b.
-  have -> : pmf2 θR b = rsum (fun x => θR (x, b)) by rewrite pmf2E.
-  rewrite (rsum_option (esummable_snd θR b)) /θR /=.
-  by rewrite addrCA subrr addr0.
-+ move=> a b h; apply/hSL; move/mem_suppP/eqP: h => /=.
-  rewrite eq_le ge0_ML andbT -ltNge /ML lt_min => /andP.
-  case=> h _; apply/mem_suppP/eqP; rewrite eq_le.
-  by rewrite subpmf_ge0 andbT -ltNge.
-+ move=> a b h; apply/hSR; move/mem_suppP/eqP: h => /=.
-  rewrite eq_le ge0_MR andbT -ltNge /ML lt_min => /andP.
-  case=> _ h; apply/mem_suppP/eqP; rewrite eq_le.
-  by rewrite subpmf_ge0 andbT -ltNge.
++ move=> a; rewrite -eqL (pmf_marginD _ _ ηLE).
+  rewrite (pmf_marginD (mu := θL) (mu1 := Ld) (mu2 := NL) _ _ (fun=> erefl)).
+  by rewrite /NL dmargin_comp.
++ move=> b; rewrite -eqR (pmf_marginD _ _ ηRE).
+  rewrite (pmf_marginD (mu := θR) (mu1 := Rd) (mu2 := NR) _ _ (fun=> erefl)).
+  by rewrite /NR dmargin_comp.
++ move=> a b; rewrite mem_supp θLE => h; apply/hSL; rewrite mem_supp.
+  by apply: contra h => /eqP->; rewrite min_l ?mulr_ge0 ?ge0_Ω.
++ move=> a b; rewrite mem_supp θRE => h; apply/hSR; rewrite mem_supp.
+  by apply: contra h => /eqP->; rewrite min_r.
 apply/edist_le => //= X; rewrite (pmf_probID _ (isSome \o snd)).
 set E : pred (option A * option B) := (X in \P_[_] X + _).
 have: \P_[deliftL θL] E <= Ω ε * \P_[deliftR θR] E.
@@ -436,97 +396,30 @@ move/le_trans; apply; apply/lerD.
 pose Z : pred (option A * option B) := (pred1 None) \o snd.
 rewrite {E}/p; apply/(@le_trans _ _ (\P_[deliftL θL] Z)).
 - by apply/le_mem_pmf_prob=> /= -[a [b|]] _; rewrite inE ?andbF.
-pose ζ a b := Num.max 0 (deliftL ηL (a, b) - Ω ε * deliftR ηR (a, b)).
-have MLE a b : ML a b = ηL (a, Some b) - ζ (Some a) (Some b).
-- rewrite /ML /ζ /= /Num.min; case: ifPn => h.
-  * by rewrite max_l ?subr0 // !(deliftLE, deliftRE) subr_le0 ltW.
-  * rewrite max_r !(deliftLE, deliftRE) ?subKr //.
-    by rewrite subr_ge0 // leNgt.
-pose h a : option A * option B := (a, None).
-pose FZ ab := (Z ab)%:R * deliftL θL ab.
-have hinj : injective h by move=> x y [->].
-have FZ0 x : (forall u, h u <> x) -> FZ x = 0.
-- case: x => [a b] hx; rewrite /FZ /Z /=.
-  have -> : (b == None) = false.
-  * by apply/negbTE/eqP => e; apply: (hx a); rewrite /h e.
-  by rewrite mul0r.
-have ge0_FZ x : 0 <= FZ x.
-- by rewrite /FZ mulr_ge0 ?ler0n ?subpmf_ge0.
-have -> : \P_[deliftL θL] Z = rsum FZ by [].
-rewrite (rsum_image hinj FZ0 ge0_FZ).
-rewrite (eq_rsum (g := fun a => deliftL θL (a, None))).
-- by move=> a; rewrite /FZ /Z /h /= mul1r.
-(* the deficit in row [a] is exactly the ζ-mass of that row *)
-have ζle a b : ζ (Some a) b <= ηL (a, b).
-- rewrite /ζ ge_max subpmf_ge0 /= deliftLE lerBlDr lerDl.
-  by rewrite mulr_ge0 ?ge0_Ω ?subpmf_ge0.
-have ζE a : μ1 a - rsum (fun b => ML a b) = rsum (fun b => ζ (Some a) b).
-- have leζ b : 0 <= ζ (Some a) (Some b) <= ηL (a, Some b).
-  * by rewrite le_max lexx /= ζle.
-  have sηL : esummable [set: B] (EFin \o (fun b => ηL (a, Some b))).
-  * by apply: (esummable_option (S := EFin \o (fun y => ηL (a, y))));
-      exact: (esummable_fst ηL a).
-  have sζ : esummable [set: option B] (EFin \o (fun b => ζ (Some a) b)).
-  * apply: (le_esummable (g := fun b => (ηL (a, b))%:E)).
-    + by move=> b _; rewrite /= !lee_fin le_max lexx /= ζle.
-    exact: (esummable_fst ηL a).
-  rewrite (rsum_option sζ) /=.
-  have -> : ζ (Some a) None = ηL (a, None).
-  * rewrite /ζ !(deliftLE, deliftRE) mulr0 subr0 max_r //; exact: subpmf_ge0.
-  rewrite -eqL dfstL (rsum_option (esummable_fst ηL a)) /=.
-  have -> : rsum (fun b => ML a b)
-          = rsum (fun b => ηL (a, Some b) - ζ (Some a) (Some b)).
-  * by apply: eq_rsum => b; exact: MLE a b.
-  rewrite (rsumB leζ sηL).
-  by rewrite opprB addrAC addrCA subrr addr0.
-rewrite (eq_rsum (g := fun a : option A => rsum (fun b => ζ a b))).
-- case=> [a|]; first by rewrite deliftLE /θL /= ζE.
-  rewrite deliftLE; symmetry.
-  rewrite (eq_rsum (g := fun _ : option B => 0)) ?rsum0 //.
-  move=> b; rewrite /ζ deliftLE sub0r.
-  have h0 : - (Ω ε * deliftR ηR (None, b)) <= 0.
-  * by rewrite oppr_le0 mulr_ge0 ?ge0_Ω ?subpmf_ge0.
-  by rewrite (max_l h0).
-pose S (ab : option A * option B) :=
-  deliftL ηL ab > Ω ε * deliftR ηR ab.
-have ζ0 ab : 0 <= ζ ab.1 ab.2 by rewrite le_max lexx.
-have ζleD ab : ζ ab.1 ab.2 <= deliftL ηL ab.
-- case: ab => a b /=; rewrite /ζ ge_max subpmf_ge0 /= lerBlDr lerDl.
-  by rewrite mulr_ge0 ?ge0_Ω ?subpmf_ge0.
-have sζsl x : esummable [set: option B] (EFin \o (fun y => ζ x y)).
-- apply: (le_esummable (g := fun y => (deliftL ηL (x, y))%:E)).
-  * by move=> y _; rewrite /= !lee_fin (ζ0 (x, y)) (ζleD (x, y)).
-  exact: (esummable_fst (deliftL ηL) x).
-(* [ζ] is the positive part of the deficit, supported on [S] *)
-have ζS ab : ζ ab.1 ab.2
-           = (S ab)%:R * deliftL ηL ab - (S ab)%:R * (Ω ε * deliftR ηR ab).
-- case: ab => a b; rewrite /ζ /S /=.
-  case/boolP: (Ω ε * deliftR ηR (a, b) < deliftL ηL (a, b)) => hS.
-  * by rewrite !mul1r max_r // subr_ge0 ltW.
-  by rewrite !mul0r subrr max_l // subr_le0 leNgt.
-have leSζ ab : 0 <= (S ab)%:R * (Ω ε * deliftR ηR ab)
-                 <= (S ab)%:R * deliftL ηL ab.
-- rewrite mulr_ge0 ?ler0n ?mulr_ge0 ?ge0_Ω ?subpmf_ge0 //=.
-  case/boolP: (S ab) => hS; last by rewrite !mul0r.
-  by rewrite !mul1r ltW.
-have skey : esummable [set: (option A * option B)%type]
-              (EFin \o (fun ab => (S ab)%:R * deliftL ηL ab)).
-- by apply: esummable_condl; exact: (@subpmf_summable _ _ (deliftL ηL)).
-have key : rsum (fun ab => ζ ab.1 ab.2)
-         = \P_[deliftL ηL] S - Ω ε * \P_[deliftR ηR] S.
-- rewrite (eq_rsum ζS) (rsumB leSζ skey).
-  congr (_ - _).
-  rewrite (eq_rsum (g := fun ab => Ω ε * ((S ab)%:R * deliftR ηR ab))).
-  * by move=> ab; rewrite mulrCA.
-  by rewrite rsumZ // => ab; rewrite mulr_ge0 ?ler0n ?subpmf_ge0.
-rewrite -(rsum_pair ζ0 sζsl) key lerBlDl.
-move/edist_le: (hD) => -/(_ ge0_ε) -/(_ S).
-by rewrite addrC.
+(* the [None] column of [θL] gets nothing from [Ld] and all of [ζL] *)
+have -> : \P_[deliftL θL] Z = \P_[Ld] [pred p | p.2 == None] + dweight ζL.
+- rewrite /deliftL pmf_prob_margin.
+  rewrite (pmf_probD (mu := θL) (mu1 := Ld) (mu2 := NL) _ (fun=> erefl)).
+  by rewrite /NL pmf_prob_margin; congr (_ + _); apply: eq_pmf_prob.
+have -> : \P_[Ld] [pred p | p.2 == None] = 0.
+- apply: pmf_prob_eq0 => -[a [b|]] //; rewrite mem_supp.
+  by rewrite -[Ld _]/(ML (a, None)) /ML deliftRE /= mulr0 min_r ?eqxx.
+have -> : dweight ζL = dweight (deliftL ζL).
+- by rewrite /deliftL pmf_prob_margin; apply: eq_pmf_prob.
+(* [ζL] is the positive part of the deficit, supported on [S] *)
+pose S (ab : option A * option B) := deliftL ηL ab > Ω ε * deliftR ηR ab.
+move/edist_le: (hD) => -/(_ ge0_ε) -/(_ S) hS.
+rewrite add0r -(lerD2r (Ω ε * \P_[deliftR ηR] S)) [X in _ <= X]addrC.
+apply: (le_trans _ hS); apply: le_pmf_probZ => [|[[a|] b]]; first exact: ge0_Ω.
+- rewrite /S !deliftLE /= /ML /=; case: ltP => _.
+  + by rewrite !mul1r subrK.
+  + by rewrite subrr !mul0r mulr0 addr0.
+by rewrite /S !deliftLE ltNge mulr_ge0 ?ge0_Ω //= !mul0r mulr0 addr0.
 Qed.
 
 (* -------------------------------------------------------------------- *)
 Section ELiftBndTheory.
-Hypothesis η : { η : T | elift_r η /\ R η }.
+Hypothesis η : { η : T | elift_r η /\ bnd η }.
 
 Lemma exlift_dfstL : pmf1 (tag η).1 =1 μ1.
 Proof. by case: (tagged η); case. Qed.
@@ -555,3 +448,5 @@ Lemma exlift_leRL a b :
 Proof. by case: (tagged η) => _ /(_ a b) /andP[]. Qed.
 End ELiftBndTheory.
 End ELiftBnd.
+
+End truc.

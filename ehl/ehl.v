@@ -23,7 +23,6 @@ Local Open Scope order_scope.
 Local Open Scope ring_scope.
 
 (* -------------------------------------------------------------------- *)
-
 Section ehl.
 Context {R : realType} {A B : codeType} {X Xg Y : eqType}
         {M : memType A B X Xg}.

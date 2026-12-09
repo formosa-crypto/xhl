@@ -7,7 +7,7 @@ From mathcomp.classical Require Import boolp.
 From mathcomp.reals     Require Import reals constructive_ereal.
 From mathcomp.analysis  Require Import esum subpmf.
 From xhl.pwhile         Require Import notations inhabited mem pwhile psemantic passn range.
-From xhl                Require Import misc.
+From xhl                Require Import misc subpmf_ext.
 
 Set   Implicit Arguments.
 Unset Strict Implicit.
