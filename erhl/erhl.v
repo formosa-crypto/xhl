@@ -59,10 +59,10 @@ Definition rphi_swap (cl : rphi) : rphi :=
 Section Logic.
 
 Inductive derivable : psi -> rphi -> rcond -> cmd -> cmd -> rcond -> Prop :=
+(* ---------------------------------------------------------------- *)
+(* Two-sided rules (Figure 3, top).                                 *)
+(* ---------------------------------------------------------------- *)
 
-(* ---------------------------------------------------------------- *)
-(* Two-sided rules (Figure 3, top).                                  *)
-(* ---------------------------------------------------------------- *)
 | H_Abort : forall f g c cl ps,
     (forall m, (0 <= f m)%E) ->
     derivable ps cl f abort c g
@@ -120,9 +120,9 @@ Inductive derivable : psi -> rphi -> rcond -> cmd -> cmd -> rcond -> Prop :=
     derivable ps cl f (c1 ;; c2) (d1 ;; d2) g
 
 (* ---------------------------------------------------------------- *)
-(* One-sided rules (Figure 3, middle).  Only the left-hand versions *)
-(* are primitive; the right-hand ones are derived through [H_Swap]. *)
+(* One-sided rules (Figure 3, middle).                              *)
 (* ---------------------------------------------------------------- *)
+
 | H_AsgnL : forall {T : A} (x : vars T) (e : expr T) f cl ps,
     derivable ps cl (fun m : rmem => f m.[~1 x <- `[{e}] m.1])
       (x <<- e) skip f
@@ -155,7 +155,7 @@ Inductive derivable : psi -> rphi -> rcond -> cmd -> cmd -> rcond -> Prop :=
     derivable ps cl f (While e Do c) skip (rlift `[{ ~~ e#'1 }] f)
 
 (* ---------------------------------------------------------------- *)
-(* Logical rules (Figure 3, bottom).                                  *)
+(* Logical rules (Figure 3, bottom).                                *)
 (* ---------------------------------------------------------------- *)
 | H_Swap : forall f g c d cl ps,
     (forall m, (0 <= g m)%E) ->
@@ -460,7 +460,7 @@ by move=> n; apply: erhl_ierhl_ptL; exact: (key n m).
 Qed.
 
 (* -------------------------------------------------------------------- *)
-(* One-sided rules                                                       *)
+(* One-sided rules                                                      *)
 (* -------------------------------------------------------------------- *)
 Lemma erhl_oneL (f g : rcond) c :
   (forall m, (0 <= g m)%E) ->

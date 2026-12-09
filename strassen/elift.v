@@ -27,16 +27,6 @@ Section truc.
 Local Notation distr T := (R.-pmf T%type).
 
 (* ==================================================================== *)
-(* The sensitivity transform.  [Ω] is abstract: any function with these  *)
-(* four properties will do, and everything below is generic in it.  The  *)
-(* intended instance is [expR] (so that [Ω ε = e^ε] is the multiplicative *)
-(* factor of ε-differential privacy), but it is supplied only where ε is  *)
-(* finally fixed -- nothing in this file, nor in strassen.v, depends on   *)
-(* the choice.                                                           *)
-(*                                                                       *)
-(* NOT wrapped in a section of its own: [edist_set] / [edist] below live  *)
-(* outside it, so an [Ω] declared in an inner section would be discharged *)
-(* before they could mention it.                                         *)
 Context (Ω : R -> R).
 
 Hypothesis ΩD     : {morph Ω : x y / x + y >-> x * y}.
@@ -316,16 +306,12 @@ Local Notation elift_r μ :=
    , (forall a b, (Some a, b) \in supp μ.2 -> P (a, b))
    & edist ε (deliftL μ.1) (deliftR μ.2) <= δ].
 
-(* Named [bnd], not [R]: [R] is now the ambient [realType] section variable. *)
 Local Notation bnd η := (forall a b,
   η.2 (Some a, b) <= η.1 (a, Some b) <= Ω ε * η.2 (Some a, b)).
 
 Lemma elift_bnd : elift ε δ μ1 μ2 P -> { η : T | elift_r η /\ bnd η }.
 Proof.
 case=> -[ηL ηR] /= [eqL eqR hSL hSR hD].
-(* [ML]/[MR] is the part of [ηL]/[ηR] matched by the other witness.  The  *)
-(* rest, [ζL = ηL - ML] / [ζR = ηR - MR], is pushed to the [None]         *)
-(* column/row ([NL]/[NR]), and [θL]/[θR] are the pointwise sums.          *)
 pose ML p := Num.min (ηL p) (Ω ε * deliftR ηR (Some p.1, p.2)).
 pose MR p := Num.min (deliftL ηL (p.1, Some p.2)) (ηR p).
 have ge0_ML p : 0 <= ML p by rewrite le_min subpmf_ge0 mulr_ge0 ?ge0_Ω.
@@ -396,7 +382,6 @@ move/le_trans; apply; apply/lerD.
 pose Z : pred (option A * option B) := (pred1 None) \o snd.
 rewrite {E}/p; apply/(@le_trans _ _ (\P_[deliftL θL] Z)).
 - by apply/le_mem_pmf_prob=> /= -[a [b|]] _; rewrite inE ?andbF.
-(* the [None] column of [θL] gets nothing from [Ld] and all of [ζL] *)
 have -> : \P_[deliftL θL] Z = \P_[Ld] [pred p | p.2 == None] + dweight ζL.
 - rewrite /deliftL pmf_prob_margin.
   rewrite (pmf_probD (mu := θL) (mu1 := Ld) (mu2 := NL) _ (fun=> erefl)).
