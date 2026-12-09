@@ -5,7 +5,7 @@ From mathcomp.classical Require Import boolp.
 From mathcomp.classical Require Import unstable.
 From mathcomp.reals     Require Import reals.
 From mathcomp.analysis  Require Import subpmf.
-From xhl.pwhile Require Import notations inhabited pwhile psemantic passn range.
+From xhl.pwhile Require Import notations inhabited mem pwhile psemantic passn range.
 
 Set   Implicit Arguments.
 Unset Strict Implicit.
@@ -18,18 +18,22 @@ Local Open Scope ring_scope.
 Local Open Scope syn_scope.
 Local Open Scope sem_scope.
 Local Open Scope mem_scope.
+Local Open Scope subpmf_scope.
 
 (* -------------------------------------------------------------------- *)
 Section hl.
-Context {X Y : eqType} {mem : memType X}.
+Context {R : realType} {A B : codeType} {X Xg Y : eqType}
+        {mem : memType A B X Xg}.
+
+Local Notation Distr T := R.-pmf T%type.
 
 Definition assn := (pred mem).
 Definition assn2 := (mem -> pred mem).
 
-Definition forall_in {T : IhbType.type} (mu : mem -> Distr T) (P : T -> assn) : assn :=
+Definition forall_in {T : A} (mu : mem -> Distr T) (P : T -> assn) : assn :=
   `[< fun m => forall t,  t \in supp (mu m) -> P t m >]%A.
 
-Definition cmd  := (@cmd_ X mem Y).
+Definition cmd  := (@cmd_ R A B X Xg mem Y).
 Definition psi := Y -> cmd.
 
 (* -------------------------------------------------------------------- *)

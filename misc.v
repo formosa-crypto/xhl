@@ -33,6 +33,12 @@ Notation IFT := (X in if _ then X else _)%pattern.
 Notation IFF := (X in if _ then _ else X)%pattern.
 
 (* -------------------------------------------------------------------- *)
+Notation "f '<=1' g" := (forall x, f x <= g x)
+  (at level 70, no associativity).
+Notation "f '<=2' g" := (forall x y, f x y <= g x y)
+  (at level 70, no associativity).
+
+(* -------------------------------------------------------------------- *)
 Lemma fun2_if {A B C : Type} (f : A -> B -> C) b vT1 vT2 vF1 vF2 :
   f (if b then vT1 else vF1) (if b then vT2 else vF2)
   = if b then f vT1 vT2 else f vF1 vF2.
@@ -669,7 +675,7 @@ Proof.
 by rewrite EFin_pmf_lim limn_einf_lim -(sup_range_lim (nondecreasing_einfs _)).
 Qed.
 
-Lemma dinsupp_dlim {R : realType } {T: choiceType} (μ : nat -> R.-pmf T) x :
+Lemma dinsupp_dlimK {R : realType } {T: choiceType} (μ : nat -> R.-pmf T) x :
   x \in supp (pmf_lim μ) ->
         exists K, forall n, (K <= n)%N -> x \in supp (μ n).
 Proof.
