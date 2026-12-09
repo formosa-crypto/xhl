@@ -6,9 +6,13 @@
      elpi
      elpi_elpi
      mathcomp
+     micromega_plugin
      Stdlib )
   (flags -w -parsing
          -w -projection-no-head-constant
          -w -redundant-canonical-projection
-         -w -ambiguous-paths))
+         -w -ambiguous-paths
+         -w -rewrite-rw
+         -w -notation-for-abbreviation
+))
 (include_subdirs qualified)

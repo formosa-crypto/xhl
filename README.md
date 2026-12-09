@@ -8,10 +8,9 @@ and the mathematical backbone (couplings, Strassen's theorem).
 
 ### Dependencies
 
-The library currently requires a forked branch of `math-comp/analysis` that
-exposes developments used for `ehl/``:
+The library currently requires a forked branch of `math-comp/analysis`:
 
-  <https://github.com/lyonel2017/analysis/tree/feature-esum-psum>
+  <https://github.com/lyonel2017/analysis/tree/feature-subpmf-misc>
 
 
 ### Building
