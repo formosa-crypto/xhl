@@ -41,9 +41,6 @@ Hypothesis Ω0     : Ω 0 = 1.
 Hypothesis mono_Ω : {mono Ω : x y / x <= y >-> x <= y}.
 Hypothesis gt0_Ω  : forall x, 0 < Ω x.
 
-(* [elift.v] discharges each of its Ω-lemmas over only the hypotheses its *)
-(* proof uses, so they now take those as arguments.  Re-abbreviating them *)
-(* here once keeps every proof body in this file unchanged.               *)
 Let ge0_Ω := elift.ge0_Ω gt0_Ω.
 Let Ω_ge1 := elift.Ω_ge1 Ω0 mono_Ω.
 Let ltr_Ω := elift.ltr_Ω mono_Ω.
@@ -757,18 +754,6 @@ Qed.
 End FinSuppStrassen.
 
 (* -------------------------------------------------------------------- *)
-(* [A] and [B] are arbitrary [choiceType]s: the [countType] requirement    *)
-(* the [strcvg2]-based proof used to carry is gone.  Two things replaced   *)
-(* it, both in subpmf_ext.v: [dcompact2] extracts a pointwise-convergent   *)
-(* subsequence for any [choiceType], and [dsupp_exhaust] supplies the      *)
-(* increasing sequence of finite sets that used to be                      *)
-(* [E i := seq_fset (pmap unpickle (iota 0 i))].                          *)
-(*                                                                       *)
-(* [dsupp_exhaust] only exhausts the *support*.  That is enough: off the   *)
-(* support the truncation [pmf_restr] and [μ] agree, both being [0], so    *)
-(* the two places that used "every point is eventually in [E n]" now       *)
-(* split on [x \in supp μ] instead ([cvg_η1] / [cvg_η2] below, and the     *)
-(* final [Δ n --> δ]).                                                     *)
 Section CountableStrassen.
 Context {A B : choiceType}.
 Context (ε δ : R) (μ1 : distr A) (μ2 : distr B) (S : pred (A * B)).
@@ -796,9 +781,6 @@ Let η1 n : distr A := pmf_restr (mem (cA n)) μ1.
 Let η2 n : distr B := pmf_restr (mem (cB n)) μ2.
 Let Δ  n := (Ω ε * \P_[μ2] (predC (mem (cB n))) + δ).
 
-(* Bridges from [η1]/[η2] down to [pmf_restr].  Both hold by conversion;   *)
-(* they exist so that the rewrites below key on [η1]/[η2] rather than on   *)
-(* the canonical [SubPmf] instance that [pmf_restr] carries.               *)
 Local Lemma η1E n x : η1 n x = if x \in cA n then μ1 x else 0.
 Proof. by []. Qed.
 
@@ -860,9 +842,6 @@ Proof. by rewrite /ω; case: dcompact2 => /= h _ []. Qed.
 Local Lemma iscvg_ηR x : cvgn (fun n => ηR (ω n) x).
 Proof. by rewrite /ω; case: dcompact2 => /= h _ []. Qed.
 
-(* Bridges from [ξL]/[ξR] to the pointwise limit.  Same role as            *)
-(* [η1E]/[η2E]: they let the rewrites below key on [ξL]/[ξR] instead of    *)
-(* the canonical [SubPmf] instance carried by [pmf_lim].                   *)
 Local Lemma ξLE x : ξL x = limn (fun n => ηL (ω n) x).
 Proof.
 by rewrite -[LHS]/(pmf_lim (fun n => ηL (ω n)) x) (dlimE_cvg (@iscvg_ηL x)).
@@ -873,9 +852,6 @@ Proof.
 by rewrite -[LHS]/(pmf_lim (fun n => ηR (ω n)) x) (dlimE_cvg (@iscvg_ηR x)).
 Qed.
 
-(* The truncations converge pointwise to [μ1] / [μ2].  Off the support     *)
-(* both sides are [0]; on it, [exhA] / [exhB] put [x] into [cA n] from     *)
-(* some rank on, and [ω n >= n] carries that along the subsequence.        *)
 Local Lemma cvg_η1 a : ((fun n => η1 (ω n) a) @ \oo --> μ1 a)%classic.
 Proof.
 case/boolP: (a \in supp μ1) => [/exhA[N hN]|/memNsuppP h0]; last first.
@@ -919,8 +895,6 @@ have hRL n (a : option A) b : ηR n (a, b) <= GL a.
   rewrite (le_trans (exlift_leRL _ _ _)) 1?(le_trans _ (le_μ1 n _)) //.
   rewrite -(exlift_dfstL (elift_dfinrestr _)) -!/(ηL _).
   exact: (le_dfst _ (a, Some b)).
-(* Along [ω], every event of [ηL]/[ηR] converges ([pmf_prob_cvg_dom]):   *)
-(* entries are dominated by [GR]/[GL], marginals by [μ1]/[μ2].            *)
 have cvL p : ((fun n => ηL (ω n) p) @ \oo --> ξL p)%classic.
 + by rewrite ξLE; exact: iscvg_ηL.
 have cvR p : ((fun n => ηR (ω n) p) @ \oo --> ξR p)%classic.

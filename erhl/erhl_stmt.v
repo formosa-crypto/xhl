@@ -42,16 +42,10 @@ Context {A B : codeType} {X Xg Y : eqType} {M : memType A B X Xg}.
 Local Notation rmem  := (rmem A B X Xg M).
 Local Notation assn  := (pred M).
 
-(* Assertions are quantitative: [rmem = cmem * cmem -> \bar R].  The     *)
-(* paper's [E<1>] / [E<2>] are pwhile's [e#'1] / [e#'2].                 *)
 Definition rcond  := rmem -> \bar R.
 
-(* The "generic" post-expectation also reads the *initial* pair of       *)
-(* memories.  This replaces the paper's type [Z] of logical variables    *)
-(* (cf. [hl_stmt.assn2] and [ehl_stmt.cond2]).                          *)
 Definition rcond2 := rmem -> rmem -> \bar R.
 
-(* [psi*]: the 0-extension of a post-expectation to starred memories.    *)
 Definition rstar (g : rcond) (p : option M * option M) : \bar R :=
   if p is (Some m1, Some m2) then g (m1, m2) else 0%E.
 
@@ -61,7 +55,6 @@ Proof. by move=> h; rewrite /rstar; case: p => -[m1|] [m2|] //=; exact: h. Qed.
 Lemma rstar_eq g g' : g =1 g' -> rstar g =1 rstar g'.
 Proof. by move=> h; rewrite /rstar => -[[m1|] [m2|]] //=; rewrite h. Qed.
 
-(* Symmetric assertion: [chi~ z (m1, m2) = chi z (m2, m1)]. *)
 Definition rswap (f : rcond) : rcond := fun m => f (m.2, m.1).
 Definition rswap2 (g : rcond2) : rcond2 :=
   fun m0 m => g (m0.2, m0.1) (m.2, m.1).
@@ -72,12 +65,9 @@ Proof. by move=> [m1 m2]. Qed.
 Lemma rswap2K g : forall m0 m, rswap2 (rswap2 g) m0 m = g m0 m.
 Proof. by move=> [??] [??]. Qed.
 
-(* Image of a set of memories under a relation, the paper's [R(M)].      *)
 Definition rimage (Rl : rel M) (M : assn) : assn :=
   [pred m2 | `[< exists m1, M m1 && Rl m1 m2 >]].
 
-(* Expectation through [slift]: the mass parked on (None, None) is        *)
-(* invisible to [rstar], so nothing is lost.                              *)
 Lemma espe_slift (nu : Distr (M * M)%type) (g : rcond) :
   (forall m, (0 <= g m)%E) -> \E_(slift nu) [rstar g] = \E_(nu) [g].
 Proof.
@@ -97,9 +87,6 @@ rewrite (espe_dstar _ _ hpos hnone).
 by apply: expectation_eq; case=> a b.
 Qed.
 
-(* A star-coupling all of whose mass has [None] on the left sees nothing  *)
-(* of the post-expectation.  Note this needs no sign condition on [g] --  *)
-(* which is what lets [erhl_abort] hold for an arbitrary post.            *)
 Lemma espe_rstar_left0 (mu : Distr (option M)) (g : rcond) :
   \E_(pmf_margin (fun o => (@None M, o)) mu) [rstar g] = 0%E.
 Proof.
@@ -123,8 +110,6 @@ have -> : pmf_margin (fun o => (o, @None M)) mu (Some a, Some b) = 0.
 by rewrite mule0.
 Qed.
 
-(* Transporting an expectation across [dswap].  Needs [0 <= g] because it   *)
-(* goes through [eexp_dmargin].                                             *)
 Lemma espe_dswap (nu : Distr (option M * option M)%type) (g : rcond) :
   (forall m, (0 <= g m)%E) ->
   \E_(pmf_swap nu) [rstar g] = \E_(nu) [rstar (rswap g)].
@@ -149,7 +134,6 @@ have -> : \E_(pmf_margin (fun p => (omap k1 p.1, omap k2 p.2)) nu) [rstar g]
 by apply: expectation_eq; case=> [[a|] [b|]]; rewrite /comp /rstar.
 Qed.
 
-(* [rstar] is additive, and so is [espe] on non-negative integrands. *)
 Lemma espe_rstarD (nu : Distr (option M * option M)%type)
     (r1 r2 : rcond) :
   (forall m, (0 <= r1 m)%E) -> (forall m, (0 <= r2 m)%E) ->
@@ -176,12 +160,7 @@ Context {A B : codeType} {X Xg Y : eqType} {M : memType A B X Xg}.
 Local Notation rmem  := (rmem A B X Xg M).
 
 (* ---------------------------------------------------------------------- *)
-(* Strassen's theorem with deficiency (paper Prop. 3.2), in                *)
-(* star-coupling form.  Sole consumer: [erhl_strassen] (erhl/erhl.v).      *)
-(*                                                                        *)
-(* [strassen.deficiency.strassen_coupling] gives it in ordinary coupling   *)
-(* form; since both sides have weight 1 the two forms coincide, and the    *)
-(* translation is [slift] / [scoupling_slift] / [espe_slift] above.        *)
+(* Strassen's theorem with deficiency (paper Prop. 3.2)                  *)
 Lemma strassen_deficiency
     (D1 D2 : Distr M) (Rl : rel M) (delta : R) :
   dweight D1 = 1 -> dweight D2 = 1 -> 0 <= delta ->
@@ -191,7 +170,6 @@ Lemma strassen_deficiency
        <= delta%:E)%E.
 Proof.
 move=> w1 w2 hd hM.
-(* [rimage] and [strassen.imS] are the same predicate, modulo [exists2]. *)
 have hM' : forall M : pred M,
     \P_[D1] M <= \P_[D2] [pred y | `[< exists2 x, x \in M & Rl x y >]] + delta.
 + move=> p.
@@ -278,16 +256,6 @@ by apply: mule_ge0; [apply: ge0_rstar | rewrite lee_fin subpmf_ge0].
 Qed.
 
 (* --------------------------------------------------------------------- *)
-(* The compactness core, shared by [psharp_attained] and [psharp_dlim].    *)
-(*                                                                       *)
-(* From a sequence of star-couplings whose marginals converge pointwise,  *)
-(* [dcompact] extracts a pointwise-convergent subsequence; its limit is   *)
-(* again a star-coupling, and the objective is lower semicontinuous along *)
-(* it.  Two things do the work.  [dlim_weight1] (subpmf_ext.v) says no    *)
-(* mass escapes -- which is where the fullness of [dstar _] is used, and  *)
-(* which Fatou alone could never give, since Fatou only ever yields [<=]. *)
-(* The pinching lemma [le_pmf_eq] then upgrades the two marginal          *)
-(* inequalities to equalities.  Only the last step uses [espe_fatou].     *)
 Lemma scoupling_lim (mu1 mu2 : nat -> Distr M) (D1 D2 : Distr M)
     (nu : nat -> Distr (option M * option M)%type) (g : rcond) :
   (forall n, scoupling (mu1 n) (mu2 n) (nu n)) ->
@@ -330,7 +298,6 @@ have cs : forall b, ((fun n => pmf2 (nu (omega n)) b) @ \oo
   exact: c2' b.
 have wt : dweight nu0 = 1.
 + by apply: (dlim_weight1 (dweight_dstar D1) (dweight_dstar D2) cf cs cvom).
-(* the two marginal inequalities, from finite partial sums *)
 have le1 : forall a, pmf1 nu0 a <= dstar D1 a.
 + move=> a; apply: pmf1_le => J uJ.
   have cvJ : ((fun n => \sum_(b <- J) nu (omega n) (a, b)) @ \oo
@@ -353,7 +320,6 @@ have le2 : forall b, pmf2 nu0 b <= dstar D2 b.
   have : \sum_(a <- J) nu0 (a, b) <= dstar D2 b
     by exact: (ler_cvg_to cvJ (c2' b) hnear).
   by [].
-(* mass preservation pinches them into equalities *)
 have hfst : pmf1 nu0 = dstar D1.
 + apply/subpmf_eqP; apply: le_pmf_eq; first exact: le1.
   by rewrite dweight_dfst wt dweight_dstar lexx.
@@ -365,10 +331,6 @@ exists omega => //.
 by apply: expectation_fatou => p; apply: ge0_rstar.
 Qed.
 
-(* The non-negativity hypothesis is NOT cosmetic: [esum] on a signed      *)
-(* family is a Jordan difference [pos_esum g^+ - pos_esum g^-], and for a *)
-(* [g] unbounded below the infimum need not be attained (nor even be      *)
-(* meaningful when both parts diverge).                                   *)
 Lemma psharp_attained (D1 D2 : Distr M) (g : rcond) :
   (forall m, (0 <= g m)%E) ->
   exists2 nu, scoupling D1 D2 nu & \E_(nu) [rstar g] = psharp g D1 D2.
@@ -377,14 +339,12 @@ move=> hg.
 have h0 : (0 <= psharp g D1 D2)%E.
 + by apply: le_ereal_inf_tmp => _ [nu _ <-]; exact: ge0_espe_rstar.
 case: (eqVneq (psharp g D1 D2) (+oo)%E) => [hoo|hfin].
-+ (* the infimum of a nonempty set is [+oo] only if every element is *)
-  have [nu hnu] := exists_scoupling D1 D2.
++ have [nu hnu] := exists_scoupling D1 D2.
   exists nu => //; apply/eqP; rewrite eq_le hoo leey /=.
   by rewrite -hoo; exact: psharp_lbound.
 have hfn : psharp g D1 D2 \is a fin_num by rewrite ge0_fin_numE // ltey.
 have [c hcE] : exists c : R, psharp g D1 D2 = c%:E.
 + by exists (fine (psharp g D1 D2)); rewrite fineK.
-(* a minimising sequence, with harmonic error *)
 have hseq : forall n : nat, exists nu, scoupling D1 D2 nu
               /\ (\E_(nu) [rstar g] <= (c + harmonic n)%:E)%E.
 + move=> n.
@@ -406,9 +366,8 @@ apply: (le_trans (proj2 (hnuP (omega n)))).
 rewrite lee_fin lerD2l /harmonic /= lef_pV2 ?posrE ?ltr0n //.
 by rewrite ler_nat ltnS homo_geidfun.
 Qed.
-(* --------------------------------------------------------------------- *)
 
-(* The [->] half of Lemma 4.2 needs no hypothesis. *)
+(* --------------------------------------------------------------------- *)
 Lemma erhl_ierhl_ptL (D1 D2 : Distr M) (g : rcond) (r : \bar R) :
   (exists2 nu, scoupling D1 D2 nu & (\E_(nu) [rstar g] <= r)%E) ->
   (psharp g D1 D2 <= r)%E.
@@ -434,16 +393,6 @@ by move=> hg; split=> h m; apply/(erhl_ierhl_pt _ _ _ _ hg); exact: h.
 Qed.
 
 (* --------------------------------------------------------------------- *)
-(* A [psharp] bound holding at every stage of a monotone approximation     *)
-(* survives the limit.  This is what the paper calls "the sequence of      *)
-(* star-couplings converges, in a certain sense, to a star-coupling"; it   *)
-(* is the analogue of [esum_dlim_r] for the unary logic [ehl].             *)
-(*                                                                       *)
-(* Note it could not be proved by exhibiting a *monotone* family of        *)
-(* star-couplings: they all have weight 1 ([dweight_scoupling]), so a      *)
-(* nondecreasing family is constant.  Hence [scoupling_lim], which works   *)
-(* with a merely convergent subsequence.  Used by [erhl_while] and         *)
-(* [recursive_proc].                                                       *)
 Lemma psharp_dlim (mu1 mu2 : nat -> Distr M) (g : rcond)
     (r : \bar R) :
   (forall n p, (n <= p)%N -> mu1 n <=1 mu1 p) ->
@@ -465,17 +414,12 @@ apply: (@le_trans _ _ (\E_(nu0) [rstar g])); first exact: psharp_lbound.
 apply: (le_trans hle); apply: limn_einf_le => n.
 exact: (proj2 (hnuP (omega n))).
 Qed.
-(* --------------------------------------------------------------------- *)
 
 End Validity.
 
 (* ==================================================================== *)
 (* Relational procedure contracts                                        *)
-(*                                                                      *)
-(* A contract relates a *pair* of procedures; one-sided calls relate a   *)
-(* procedure to [skip].  Indexing by [option ident] covers both, with    *)
-(* [None] standing for [skip].                                          *)
-(* ==================================================================== *)
+
 Section RContract.
 Context {A B : codeType} {X Xg Y : eqType} {M : memType A B X Xg}.
 
@@ -508,20 +452,12 @@ Definition empty_rclause : rclause :=
 
 Definition rcl_empty : rphi := fun _ _ => empty_rclause.
 
-(** Well-formedness of contracts.  Note that [ehl_stmt]'s [post_mono]    *)
-(*  and [cond2_independent] are not needed here: [rcond2] carries no     *)
-(*  distribution argument, so independence holds by construction.        *)
-
 Definition rcl_pre_pos (cl : rphi) :=
   forall o1 o2 m, (0 <= get_pre (cl o1 o2) m)%E.
 
 Definition rcl_post_pos (cl : rphi) :=
   forall o1 o2 m0 m, (0 <= get_post (cl o1 o2) m0 m)%E.
 
-(* The [(None, None)] clause of a contract relates [skip] to [skip], so it  *)
-(* never degenerates to [dnull] and the induction in [recursive_proc] has   *)
-(* no base case for it: it must be assumed.  A trivial obligation, and that *)
-(* instance of [H_call] is subsumed by [H_Skip] anyway.                     *)
 Definition rcl_skip_valid (cl : rphi) :=
   forall s : rmem, (get_post (cl None None) s s <= get_pre (cl None None) s)%E.
 

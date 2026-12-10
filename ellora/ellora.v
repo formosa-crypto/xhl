@@ -104,6 +104,12 @@ Lemma detmP (P : assn) mu :
   reflect (forall x, x \in supp mu -> x \in P) (mu \in □ P).
 Proof. by apply/asboolP. Qed.
 
+Lemma detm_pred0 mu : mu \in □ pred0 -> mu = mnull.
+Proof.
+move=> /detmP h; apply/subpmf_eqP=> m; rewrite pmf_zeroE.
+by case: (mu m =P 0)=> // /mem_suppP /h.
+Qed.
+
 Lemma oplusP P Q mu :
   reflect (oplus P Q mu) (mu \in P ⊕ Q).
 Proof. by apply/asboolP. Qed.
@@ -160,10 +166,6 @@ move=> cP cQ mu hmu hmu'; apply/andP; split.
 Qed.
 
 (* -------------------------------------------------------------------- *)
-Lemma uclosed_square (P : assn) : uclosed (fun n => □ P)%A (□ P).
-Proof. by apply/tclosed_uclosed/tclosed_square. Qed.
-
-(* -------------------------------------------------------------------- *)
 Definition tclosed0 P :=
    forall (mu : nat -> dmem),
      (forall n, mu n \in P)
@@ -174,15 +176,38 @@ Definition dclosed P := tclosed0 P /\
   (forall mu, mu \in P -> forall mu', mu' <=1 mu -> mu' \in P).
 
 (* -------------------------------------------------------------------- *)
+(* Semantic helpers                                                     *)
+(* -------------------------------------------------------------------- *)
+
+Lemma dssem_whileE ps b c mu :
+  dssem ps (While b Do c) mu
+  = \lim_(n) \bind_(x <- mu) ssem ps (whilen b c n.+1) x.
+Proof.
+rewrite /dssem bsemE -dlim_let; first by move=> ?????; exact: homo_whilen.
+by apply/subpmf_eqP=> m; rewrite (pmf_lim_bump (fun n => \bind_(x <- mu) _)).
+Qed.
+
+Lemma dssem_if_restr ps e c1 c2 mu :
+  dssem ps (If e then c1 else c2) mu
+  =1 fun m => dssem ps c1 (pmf_restr `[{    e }] mu) m
+            + dssem ps c2 (pmf_restr `[{ ~~ e }] mu) m.
+Proof.
+move=> m; rewrite /dssem bsemE.
+rewrite [LHS](pmf_bind_additive (mu1 := pmf_restr `[{ e }] mu)
+                                (mu2 := pmf_restr `[{ ~~ e }] mu)).
+- by apply/pmf_restrD.
+congr (_ + _); apply/subpmf_eqP: m; apply/eq_in_dlet => //.
+- by move=> m'; rewrite supp_pmf_restr => /andP[_ ->].
+- by move=> m'; rewrite supp_pmf_restr => /andP[_ /=] /negbTE ->.
+Qed.
+
+(* -------------------------------------------------------------------- *)
 Local Lemma Xclosed_while P b c ps : tclosed0 P ->
     (forall mu n, mu \in P -> dssem ps (whilen b c n.+1) mu \in P)
   -> (forall mu, mu \in P -> dssem ps (While b Do c) mu \in P).
-Proof. move=> tcP h mu muP.
-rewrite /dssem bsemE -dlim_let; first by move => ?????; exact: homo_whilen.
-set F := (F in \lim_(n) F n).
-have ->: \lim_(n) F n = \lim_(n) F n.+1.
-  by apply/subpmf_eqP=> m; rewrite pmf_lim_bump.
-rewrite {}/F; apply/tcP=> [|x]; first by move=> n; apply/h.
+Proof.
+move=> tcP h mu muP; rewrite dssem_whileE.
+apply/tcP=> [n|x]; first exact/h.
 apply: ereal_nondecreasing_is_cvgn => n p le_np; rewrite lee_fin.
 by apply/supp_le_pmf_bind=> {}m _ m''; apply/homo_whilen.
 Qed.
@@ -295,6 +320,34 @@ Scheme derivable_min := Minimality for sellora Sort Prop
 Combined Scheme derivable_mut from derivable_min, derivable2_min.
 
 End Logic.
+
+(* -------------------------------------------------------------------- *)
+(* Finite inlinings [k_inliner_ps1 n ps] approximate [ps]               *)
+(* -------------------------------------------------------------------- *)
+
+Lemma homo_inliner ps c m n1 n2 : (n1 <= n2)%N ->
+  ssem (k_inliner_ps1 n1 ps) c m <=1 ssem (k_inliner_ps1 n2 ps) c m.
+Proof. by move=> le; rewrite -!ssem_aux_ssem_; apply/mono_ssem_aux/homo_ubnf. Qed.
+
+Lemma dssem_inliner_lim ps c mu :
+  dssem ps c mu = \lim_(n) dssem (k_inliner_ps1 n ps) c mu.
+Proof.
+rewrite /dssem [RHS]dlim_let; first by move=> ?????; exact: homo_inliner.
+by apply/eq_in_dlet => // m _; rewrite dlim_inliner_ssem.
+Qed.
+
+Lemma dssem_inliner0_call (ps : psi) (f : Y) mu :
+  dssem (k_inliner_ps1 0 ps) (call f) mu = mnull.
+Proof.
+rewrite /dssem; transitivity (\bind_(m <- mu) (mnull : dmem)).
+  by apply/eq_in_dlet => // m _; rewrite -ssem_aux_ssem_.
+by apply/subpmf_eqP => x; rewrite pmf_bindC pmf_zeroE mulr0.
+Qed.
+
+Lemma dssem_inlinerS_call (ps : psi) n (f : Y) mu :
+  dssem (k_inliner_ps1 n.+1 ps) (call f) mu
+  = dssem (k_inliner_ps1 n ps) (ps f) mu.
+Proof. by apply/eq_in_dlet => // m _; rewrite (inline2_split n 1). Qed.
 
 Section Sound.
 
@@ -435,33 +488,21 @@ Lemma ellora_while_uclosed (P Q : nat -> dassn) Qinf b c :
   -> uclosed Q Qinf
   -> ellora (P 0)%N (Qinf /\ □ `[{~~ b}]) (While b Do c).
 Proof.
-move=> hP hQ Quclosed mu P0_mu.
-rewrite /dssem bsemE -dlim_let; first by move => ?????; exact: homo_whilen.
-pose F n := \bind_(x <- mu) ssem ps (whilen b c n) x.
-have ->: \lim_(n) F n = \lim_(n) F n.+1.
-+ by apply/subpmf_eqP=> m; rewrite pmf_lim_bump.
-apply: (uclosed_and Quclosed (@uclosed_square (`[{~~ b}])%A)).
-(* + move=> n; pose Rw := ssem ps (iwhilen n b c ;; IfT b then abort). *)
-(*   rewrite [X in X \in _](_ : _ = \bind_(x <- mu) R x) {}/R {}/F. *)
-+ move=> n; pose Rw := ssem ps (iwhilen n b c ;; IfT b then abort).
-  rewrite [X in X \in _](_ : _ = \bind_(x <- mu) Rw x) {}/Rw {}/F.
-  * by apply eq_in_dlet => // m _; rewrite whilen_iterc.
-  move: P0_mu; rewrite -(subnn n); move: mu (leqnn n).
-  elim: {1 4 5}n => [|m ihm] mu Hn.
-  * rewrite [pmf_bind _ _](_ : _ = \bind_(x <- mu) ssem ps (IfT b then abort) x).
-    - by apply eq_in_dlet=> // m _;rewrite iterc0 !bsemE dlet_unit.
-    rewrite subn0 => Pmu_nl; apply/(ellora_and (hQ n)) => //.
-    move=> m _; apply/asboolP => m' /supp_pmf_bind [y] Hy.
-    rewrite !bsemE; case: ifPn; first by rewrite pmf_zeroE eqxx.
-    by rewrite pmf_retE pnatr_eq0 eqb0 negbK => ? /eqP<-.
-  move=> PS_mu; pose d := \bind_(x <- mu) ssem ps (IfT b then c) x.
-  pose Rw x := ssem ps (iterc m (IfT b then c) ;; IfT b then abort) x.
-  rewrite [pmf_bind _ _](_ : _ = \bind_(x <- d) Rw x) {}/Rw {}/d.
-  + rewrite dlet_dlet; apply eq_in_dlet=> // m1 _.
-    by rewrite ssem_seqE itercSl -ssem_seqE sem_seqA ssem_seqE.
-  apply ihm; first by apply ltnW. by rewrite -subnSK //; apply hP.
-move=> n m le_mn x; rewrite {}/F; apply/supp_le_pmf_bind2=> // y _ z.
-by apply/homo_whilen.
+move=> hP hQ Quclosed mu P0_mu; rewrite dssem_whileE.
+have Pn n : dssem ps (iwhilen n b c) mu \in P n.
+  elim: n => [|n ih]; first by rewrite iterc0 dssem_skipE.
+  by move/hP: ih; rewrite -dssem_seqE -itercSr.
+apply: (uclosed_and Quclosed).
++ by apply/tclosed_uclosed/tclosed_square.
++ move=> n; rewrite [X in X \in _](_ : _ =
+    dssem ps (IfT b then abort) (dssem ps (iwhilen n b c) mu)).
+  * by rewrite -dssem_seqE; apply/eq_in_dlet => // m _; rewrite whilen_iterc.
+  apply/(ellora_and (hQ n)); last exact: Pn.
+  move=> m _; apply/asboolP => m' /supp_pmf_bind [y] Hy.
+  rewrite !bsemE; case: ifPn; first by rewrite pmf_zeroE eqxx.
+  by rewrite pmf_retE pnatr_eq0 eqb0 negbK => ? /eqP<-.
++ move=> n m le_mn x; apply/supp_le_pmf_bind2=> // y _ z.
+  by apply/homo_whilen.
 Qed.
 
 (* -------------------------------------------------------------------- *)
@@ -508,13 +549,7 @@ Proof.
 move=> el ds mu P0_mu; rewrite (ds _ P0_mu); apply/andP; split.
 + elim: {ds} k => [|k ih]; first by rewrite iterc0 dssem_skipE.
   by move/el: ih; rewrite -dssem_seqE -itercSr.
-apply/detmP=> m; rewrite -(ds mu) //; case/supp_pmf_bind.
-move=> m' _; rewrite ssem_whileE; case/dinsupp_dlim=> -[|p].
-+ by rewrite /= ssem_abortE mem_supp pmf_zeroE eqxx.
-rewrite whilen_iterc ssem_seqE => /supp_pmf_bind[m'' _].
-rewrite ssem_ifE; case: ifPn.
-+ by move=> _; rewrite ssem_abortE pmf_zeroE eqxx.
-by move=> ne; rewrite ssem_skipE pmf_retE pnatr_eq0 eqb0 negbK => /eqP<-.
+by rewrite -(ds mu) //; apply: ellora_while_cond; apply/detmP.
 Qed.
 
 (* -------------------------------------------------------------------- *)
@@ -554,42 +589,14 @@ Lemma recursive_proc  (ps': psi)
   (forall p, kellora_ ps' (pre p) (postinf p) (call p)).
 Proof.
 move=> Htclosed Hstep.
-(* term-wise identification of the k_inliner and ubnf approximations *)
-have KU : forall n c m, ssem_ (k_inliner_ps1 n ps') c m = ssem_aux (ubnf ps' n) c m.
-  by move=> n c m; rewrite ssem_aux_ssem_.
-(* each finite approximation satisfies the shifted contract, by induction *)
-have key : forall n p s, s \in pre p ->
-    dssem (k_inliner_ps1 n ps') (call p) s \in post_shift (post p) n s.
+move=> p s hP; rewrite dssem_inliner_lim; apply: (Htclosed p s) => [n|x]; last first.
+- apply: ereal_nondecreasing_is_cvgn => n1 n2 le; rewrite lee_fin.
+  by apply/supp_le_pmf_bind => m _; exact: homo_inliner.
+- move : n p s hP.
   elim => [|n IHn] p s hP.
-  - have -> : dssem (k_inliner_ps1 0 ps') (call p) s = pmf_zero.
-      rewrite /dssem; transitivity (\bind_(m0 <- s) (pmf_zero : Distr mem)).
-        by apply/eq_in_dlet => // m0 _; rewrite KU /=.
-      by apply/subpmf_eqP => x; rewrite pmf_bindC pmf_zeroE mulr0.
-    by rewrite /post_shift; apply/asboolP.
-  - have -> : dssem (k_inliner_ps1 n.+1 ps') (call p) s
-            = dssem (k_inliner_ps1 n ps') (ps' p) s.
-      by rewrite /dssem; apply/eq_in_dlet => // m0 _; rewrite (inline2_split n 1).
-    apply: (Hstep p (k_inliner_ps1 n ps') n); last exact: hP.
-    by move=> p0 s0 hP0; exact: (IHn _ _ hP0).
-move=> p s hP.
-(* monotonicity of the approximation in the depth *)
-have mono : forall m0 n1 n2, (n1 <= n2)%N ->
-    ssem_ (k_inliner_ps1 n1 ps') (call p) m0
-      <=1 ssem_ (k_inliner_ps1 n2 ps') (call p) m0.
-  move=> m0 n1 n2 le; rewrite !KU.
-  by apply: mono_ssem_aux; exact: (homo_ubnf le).
-have monoD : forall n1 n2, (n1 <= n2)%N ->
-    dssem (k_inliner_ps1 n1 ps') (call p) s
-      <=1 dssem (k_inliner_ps1 n2 ps') (call p) s.
-  by move=> n1 n2 le; rewrite /dssem; apply/supp_le_pmf_bind => m0 _; exact: (mono m0 n1 n2 le).
-(* the real call is the limit of its finite approximations *)
-have E : dssem ps' (call p) s = \lim_(n) dssem (k_inliner_ps1 n ps') (call p) s.
-  rewrite /dssem [RHS]dlim_let; first by move=> ?????; exact: mono.
-  by apply/eq_in_dlet => // m0 _; rewrite dlim_inliner_ssem.
-rewrite E; apply: (Htclosed p s).
-- by move=> n; apply: key.
-- move=> x; apply: ereal_nondecreasing_is_cvgn => n1 n2 le; rewrite lee_fin.
-  exact: (monoD n1 n2 le).
+  - by rewrite dssem_inliner0_call; apply/asboolP.
+  - rewrite dssem_inlinerS_call; apply: (Hstep p _ n) hP.
+    by move=> p0 s0 /IHn.
 Qed.
 
 (** Modular Hoare Triple Verification **)
@@ -636,41 +643,29 @@ apply derivable_mut.
 + (* EGAssign *) by move => *; apply: ellora_semmap.
 + (* ESample *) eauto 2 using ellora_cond with ellora.
 + (* ECond *)
-  move => P P' Q Q' e c1 c2 ps ????? Hc1 ? Hc2 Hv.
-  by apply: ellora_cond;[ exact: (Hc1 Hv) | exact: (Hc2 Hv)].
+  move=> P P' Q Q' e c1 c2 ps ????? Hc1 _ Hc2 Hv.
+  by apply: ellora_cond; [exact: Hc1 | exact: Hc2].
 + (* EWhileTClosed *)
-  move =>  P Q Qinf b c ?? ps ? HI ? Ha Hclose Hv.
-  apply: ellora_while_tclosed.
-  + move => n.  by apply: HI.
-  + move => n.  by apply: Ha.
-  + exact: Hclose.
+  move=> P Q Qinf b c ?? ps _ HI _ Ha Hclose Hv.
+  by apply: ellora_while_tclosed => [n|n|]; [exact: HI | exact: Ha | exact: Hclose].
 + (* ESeq *)
-  move => S P Q c1 c2 pre post ps ? Hc1 ? Hc2 Hv.
-  apply: ellora_seq;[exact: Hc1 | exact: Hc2].
+  move=> S P Q c1 c2 pre post ps _ Hc1 _ Hc2 Hv.
+  by apply: ellora_seq; [exact: Hc1 | exact: Hc2].
 + (* EConseq *)
-  move => P' Q' P Q c pre post ps HP HQ ? HI Hv m HPre.
-  apply: HQ.
-  apply: (HI Hv).
-  by apply: HP.
+  by move=> P' Q' P Q c pre post ps HP HQ _ HI Hv m /HP /(HI Hv) /HQ.
 + (* H_khl *) eauto 2 using ellora_cond with ellora.
 + (* H_hl *)
-  move => P Q c cl ps ?? HI Hv.
-  apply /kellora_ellora.
-  by move => s0; apply HI.
+  by move=> P Q c pre post ps _ HI Hv; apply/kellora_ellora => s0; exact: HI.
 + (* EBlock *)
-  move => F bs c rs pre post ps ? IH Hv.
-  by apply: ellora_block => m; exact: IH.
-+ (* H_call *) move => ?? f ps Hv. exact: (Hv f).
+  by move=> F bs c rs pre post ps _ IH Hv; apply: ellora_block => m; exact: IH.
++ (* H_call *)
+  by move=> ?? f ps Hv; exact: Hv.
 + (* H_rec *)
-  move => P Q c pre postinf pre' postinf' post ps' Hclose ? Hf ? IHc Hv.
-  apply: recursion_hoare_triple.
-  - exact: Hclose.
-  - by move=> p ps n Hpre; exact: (Hf p ps n Hpre).
-  - by move=> Hcall; exact: (IHc ps' Hcall).
+  move=> P Q c pre postinf pre' postinf' post ps' Hclose _ Hf _ IHc Hv.
+  by apply: (recursion_hoare_triple Hclose) => [p ps n|]; [exact: Hf | exact: IHc].
 + (* H_adapt *)
-  move => P1 p2 Q1 Q2 c ?? ps HP HQ ? HI Hv m HPre.
-  have := (HI Hv m (HP m HPre)).
-  exact: HQ.
+  move=> P1 P2 Q1 Q2 c ?? ps HP HQ _ HI Hv m Hm.
+  exact: HQ Hm _ (HI Hv m (HP m Hm)).
 Qed.
 
 Corollary ellora_sound0 P c Q ps :
@@ -689,9 +684,6 @@ End Sound.
 
 Section Complete.
 
-Definition iscomplete' ps pre post (c:cmd) (Q: dmem -> dassn):=
-  (forall mu, sellora ps pre post (eqmu mu) (Q mu) c).
-
 Lemma rel_cpl_skip pre post (ps ps' : psi) mu :
   sellora ps pre post (eqmu mu) (eqmu (dssem ps' skip mu)) skip.
 Proof.
@@ -703,11 +695,8 @@ Qed.
 Lemma rel_cpl_abort pre post (ps ps' : psi) mu :
   sellora ps pre post (eqmu mu) (eqmu (dssem ps' abort mu)) abort.
 Proof.
-apply/(@EConseq (eqmu mu) (□ pred0)) => //.
-+ move=> nu /asboolP h; apply/asboolP; rewrite dssem_abortE.
-  apply/subpmf_eqP=> m; rewrite pmf_zeroE.
-  by case: (nu m =P 0)=> // /mem_suppP /h.
-by apply/EAbort.
+apply/(@EConseq (eqmu mu) (□ pred0)) => //; last by apply/EAbort.
+by move=> nu /detm_pred0 ->; apply/asboolP; rewrite dssem_abortE.
 Qed.
 
 Lemma rel_cpl_if pre post (ps ps' : psi) e c1 c2 :
@@ -717,36 +706,71 @@ Lemma rel_cpl_if pre post (ps ps' : psi) e c1 c2 :
         (eqmu (dssem ps' (If e then c1 else c2) mu)) (If e then c1 else c2).
 Proof.
 move=> ih1 ih2 mu.
-pose mu1 := (pmf_restr `[{    e }] mu).
-pose mu2 := (pmf_restr `[{ ~~ e }] mu).
-pose R1 x := `[< x = dssem ps' c1 mu1 >].
-pose R2 x := `[< x = dssem ps' c2 mu2 >].
-apply/(@EConseq (eqmu mu) (R1 ⊕ R2)) => //; first move=> nu /asboolP.
-* case=> -[nu1 nu2 /= eqD] [/asboolP eq1 /asboolP eq2].
-  apply/asboolP; apply/subpmf_eqP=> m; rewrite eqD.
-  rewrite !(eq1, eq2) /dssem bsemE.
-  rewrite [RHS](pmf_bind_additive (mu1 := mu1) (mu2 := mu2)).
-  - by apply/pmf_restrD.
-  congr (_ + _); apply/subpmf_eqP: m; apply/eq_in_dlet => //.
-  - by move=> m'; rewrite supp_pmf_restr => /andP[_ ->].
-  - move=> m'; rewrite supp_pmf_restr => /andP[_ /=].
-    by move/negbTE=> ->.
-pose P1 x := `[< x = mu1 >]; pose P2 x := `[< x = mu2 >].
-apply/(@EConseq (P1 ⊕ P2) (R1 ⊕ R2)) => //.
-* move=> nu /asboolP ->; apply/asboolP; exists (mu1, mu2) => /=.
-  - by apply/pmf_restrD. - by split; apply/asboolP.
-apply/(EConseq _ _ (@ECond P1 R1 P2 R2 _ _ _ _ _ _ _ _)) => //.
-* move=> nu /asboolP[] [nu1 nu2 /= eqD] [eq1 eq2].
-  apply/asboolP; exists (nu1, nu2) => //=.
-  split; apply/andP; split=> //; apply/asboolP => /= m.
-  - by move/asboolP: eq1=> ->; rewrite supp_pmf_restr=> /andP[].
-  - by move/asboolP: eq2=> ->; rewrite supp_pmf_restr=> /andP[].
-* apply: (EConseq _ _ (ih1 mu1)) => nu /= => [/andP[]|].
-  - by move/asboolP=> -> h; apply/asboolP/subpmf_eqP=> m.
-  by move/asboolP=> ->; apply/asboolP.
-* apply: (EConseq _ _ (ih2 mu2)) => nu /= => [/andP[]|].
-  - by move/asboolP=> -> h; apply/asboolP/subpmf_eqP=> m.
-  by move/asboolP=> ->; apply/asboolP.
+pose mu1 := pmf_restr `[{    e }] mu; pose mu2 := pmf_restr `[{ ~~ e }] mu.
+apply: (EConseq _ _ (@ECond (eqmu mu1) (eqmu (dssem ps' c1 mu1))
+                            (eqmu mu2) (eqmu (dssem ps' c2 mu2)) _ _ _ _ _ _ _ _)).
+- move=> nu /asboolP ->; apply/asboolP; exists (mu1, mu2) => /=.
+  + exact/pmf_restrD.
+  + by split; apply/andP; split; apply/asboolP=> // m;
+      rewrite supp_pmf_restr => /andP[].
+- move=> nu /oplusP[] [nu1 nu2 /= eqD] [/asboolP eq1 /asboolP eq2].
+  by apply/asboolP/subpmf_eqP=> m; rewrite eqD eq1 eq2 dssem_if_restr.
+- by apply: (EConseq _ _ (ih1 mu1)) => // nu /andP[/asboolP -> _]; apply/asboolP.
+- by apply: (EConseq _ _ (ih2 mu2)) => // nu /andP[/asboolP -> _]; apply/asboolP.
+Qed.
+
+Lemma rel_cpl_seq pre post (ps ps' : psi) c1 c2 :
+    (forall mu, sellora ps pre post (eqmu mu) (eqmu (dssem ps' c1 mu)) c1)
+ -> (forall mu, sellora ps pre post (eqmu mu) (eqmu (dssem ps' c2 mu)) c2)
+ -> forall mu, sellora ps pre post (eqmu mu)
+        (eqmu (dssem ps' (c1 ;; c2) mu)) (c1 ;; c2).
+Proof. by move=> ih1 ih2 mu; rewrite dssem_seqE; apply: ESeq (ih1 mu) (ih2 _). Qed.
+
+Lemma rel_cpl_pullback pre post (ps ps' : psi) c mu :
+    (forall m, ssem ps c m = ssem ps' c m)
+ -> (forall P, sellora ps pre post (P.[fun mu => dssem ps c mu])%A P c)
+ -> sellora ps pre post (eqmu mu) (eqmu (dssem ps' c mu)) c.
+Proof.
+move=> eq h; apply: (EConseq _ _ (h (eqmu (dssem ps' c mu)))) => // nu /asboolP ->.
+by rewrite /dassn_map; apply/asboolP/eq_in_dlet => // m _; rewrite eq.
+Qed.
+
+Lemma rel_cpl_block pre post (ps ps' : psi) bs c rs :
+    (forall mu, sellora ps pre post (eqmu mu) (eqmu (dssem ps' c mu)) c)
+ -> forall mu, sellora ps pre post (eqmu mu)
+        (eqmu (dssem ps' (block bs c rs) mu)) (block bs c rs).
+Proof.
+move=> ihc mu; apply: H_khl.
+apply: (H_adapt (P2 := xpredT) (Q2 := fun mu0 => eqmu
+  (\bind_(m <- mu0) \bind_(m' <- dssem ps' c (pmf_ret (minit m bs)))
+     pmf_ret (mret m m' rs)))) => //; last by apply: EBlock => m; exact: ihc.
+move=> m0 /asboolP -> d /asboolP ->; apply/asboolP/eq_in_dlet => // m _.
+by rewrite ssem_blockE /dssem dlet_unit.
+Qed.
+
+Lemma rel_cpl_while pre post (ps ps' : psi) e c :
+    (forall mu, sellora ps pre post (eqmu mu) (eqmu (dssem ps' c mu)) c)
+ -> forall mu, sellora ps pre post (eqmu mu)
+        (eqmu (dssem ps' (While e Do c) mu)) (While e Do c).
+Proof.
+move=> ihc mu.
+pose I n := iter n (seqc^~ (IfT e then c)) skip.
+pose Ai n := eqmu (dssem ps' (I n) mu).
+pose Bi n := eqmu (dssem ps' (I n ;; IfT e then abort) mu).
+apply: (EConseq _ _ (@EWhileTClosed Ai Bi
+          (eqmu (dssem ps' (While e Do c) mu)) _ _ _ _ _ _ _ _)).
+- by move=> nu /asboolP ->; apply/asboolP; rewrite /= dssem_skipE.
+- by move=> nu /andP[].
+- move=> n; rewrite /Ai (_ : dssem ps' (I n.+1) mu
+                          = dssem ps' (IfT e then c) (dssem ps' (I n) mu)).
+  + by rewrite /I iterS dssem_seqE.
+  + by apply: (rel_cpl_if _ ihc) => d; exact: rel_cpl_skip.
+- move=> n; rewrite /Ai /Bi dssem_seqE.
+  by apply: rel_cpl_if => d; [exact: rel_cpl_abort | exact: rel_cpl_skip].
+- move=> nu Bnu _; apply/asboolP; rewrite dssem_whileE; apply/eq_dlim => n.
+  move/asboolP: (Bnu n) => ->; rewrite /dssem; apply/eq_in_dlet => // m _.
+  rewrite whilen_iterc !ssemE.
+  by apply/eq_in_dlet=> //; rewrite ssem_iterop_iterrev.
 Qed.
 
 Definition pre_mgt : Y -> dassn :=   fun (f:Y) => xpredT.
@@ -754,158 +778,43 @@ Definition pre_mgt : Y -> dassn :=   fun (f:Y) => xpredT.
 Definition cl_mgt ps : Y -> dassn2 :=
   fun (f:Y) => (fun mu => eqmu (dssem ps (ps f) mu)).
 
+Lemma rel_cpl_call (ps ps' : psi) f mu :
+  sellora ps pre_mgt (cl_mgt ps') (eqmu mu)
+    (eqmu (dssem ps' (call f) mu)) (call f).
+Proof.
+apply: H_khl; apply: (H_adapt (P2 := pre_mgt f) (Q2 := cl_mgt ps' f)) => //;
+  last exact: H_call.
+move=> m0 /asboolP -> m /asboolP ->; apply/asboolP.
+by apply/eq_in_dlet => // m1 _; rewrite ssem_call_eq.
+Qed.
+
+(* Completeness for exact postconditions, by induction on the command. *)
+Lemma rel_cpl_exact (ps ps' : psi) c mu :
+  sellora ps pre_mgt (cl_mgt ps') (eqmu mu) (eqmu (dssem ps' c mu)) c.
+Proof.
+elim: c mu => [ | | T x e | T x e | T x d | bs c ihc rs
+              | e c1 ih1 c2 ih2 | e c ihc | c1 ih1 c2 ih2 | f ] mu.
+- (* abort *)   exact: rel_cpl_abort.
+- (* skip *)    exact: rel_cpl_skip.
+- (* assign *)
+  by apply: rel_cpl_pullback => [m|P]; [rewrite !ssem_assnE | exact: EAssign].
+- (* gassign *)
+  by apply: rel_cpl_pullback => [m|P]; [rewrite !ssem_gassnE | exact: EGAssign].
+- (* sample *)
+  by apply: rel_cpl_pullback => [m|P]; [rewrite !ssem_rndE | exact: ESample].
+- (* block *)   exact: rel_cpl_block.
+- (* cond *)    exact: rel_cpl_if.
+- (* while *)   exact: rel_cpl_while.
+- (* seq *)     exact: rel_cpl_seq.
+- (* call *)    exact: rel_cpl_call.
+Qed.
+
 Lemma rel_complete_d (c : cmd) P Q ps' :
   ellora_ ps' P Q c ->
-  (forall ps, iscomplete' ps (pre_mgt) (cl_mgt ps') c (fun d d' => P d ==> Q d')).
+  (forall ps mu, sellora ps (pre_mgt) (cl_mgt ps') (eqmu mu) (fun d' => P mu ==> Q d') c).
 Proof.
-  elim: c P Q =>
-        [ | | T x e | T gx ge | T x d | bs cb ihb rs
-        | e c1 ih1 c2 ih2 | e c0 ih0 | c1 ih1 c2 ih2 | f ]
-          P Q  Hhl ps.
-  + move=> mu.
-    apply: (@EConseq (eqmu mu) (□ pred0)) => //; last by apply/EAbort.
-    move=> nu /asboolP h; apply/implyP => Pmu.
-    have hQ := Hhl mu Pmu; rewrite dssem_abortE in hQ.
-    suff -> : nu = mnull by exact: hQ.
-    apply/subpmf_eqP=> m; rewrite pmf_zeroE.
-    by case: (nu m =P 0)=> // /mem_suppP /h.
-  + move=> mu.
-    apply: (@EConseq (eqmu mu) (eqmu mu)) => //; last by apply/ESkip.
-    move=> nu /asboolP ->; apply/implyP => Pmu.
-    have hQ := Hhl mu Pmu; rewrite dssem_skipE in hQ; exact: hQ.
-  + move=> mu.
-    apply: (EConseq _ _ (EAssign (fun d' => P mu ==> Q d') x e _ _ ps)) => //.
-    move=> nu /asboolP ->; rewrite /dassn_map /=; apply/implyP => Pmu.
-    have E : dssem ps (x <<- e) mu = dssem ps' (x <<- e) mu.
-      by rewrite /dssem; apply/eq_in_dlet => // m _; rewrite !ssem_assnE.
-    rewrite E; exact: (Hhl mu Pmu).
-  + (* gassign: the semantics of a global assignment does not mention [ps],
-     * so the pullback rule applies exactly as it does for [assign]. *)
-    move=> mu.
-    apply: (EConseq _ _ (EGAssign (fun d' => P mu ==> Q d') gx ge _ _ ps)) => //.
-    move=> nu /asboolP ->; rewrite /dassn_map /=; apply/implyP => Pmu.
-    have E : dssem ps (G gx <<- ge) mu = dssem ps' (G gx <<- ge) mu.
-      by rewrite /dssem; apply/eq_in_dlet => // m _; rewrite !ssem_gassnE.
-    rewrite E; exact: (Hhl mu Pmu).
-  + move=> mu.
-    apply: (EConseq _ _ (ESample (fun d' => P mu ==> Q d') x d _ _ ps)) => //.
-    move=> nu /asboolP ->; rewrite /dassn_map /=; apply/implyP => Pmu.
-    have E : dssem ps (x <$- d) mu = dssem ps' (x <$- d) mu.
-      by rewrite /dssem; apply/eq_in_dlet => // m _; rewrite !ssem_rndE.
-    rewrite E; exact: (Hhl mu Pmu).
-  + move=> mu.
-    pose F m := ssem_ ps' cb (minit m bs).
-    have Hbody : forall m, sellora ps pre_mgt (cl_mgt ps')
-                     (eqmu (pmf_ret(minit m bs))) (eqmu (F m)) cb.
-    { move=> m.
-      have Hsem : ellora_ ps' (eqmu (pmf_ret(minit m bs))) (eqmu (F m)) cb.
-        by move=> nu /asboolP ->; apply/asboolP; rewrite /dssem dlet_unit.
-      apply: (EConseq _ _ (ihb _ _ Hsem ps (pmf_ret(minit m bs)))) => //.
-      by move=> nu /= /implyP H; apply: H; apply/asboolP. }
-    apply: H_khl.
-    apply: (H_adapt (P2 := xpredT)
-              (Q2 := fun mu0 =>
-                 eqmu (\bind_(m <- mu0) \bind_(m' <- F m) pmf_ret(mret m m' rs)))).
-    - by [].
-    - move=> m0 /asboolP -> d /asboolP ->.
-      apply/implyP => Pmu; have hQ := Hhl mu Pmu.
-      suff -> : (\bind_(m <- mu) \bind_(m' <- F m) pmf_ret(mret m m' rs))
-              = dssem ps' (block bs cb rs) mu by exact: hQ.
-      by rewrite /dssem; apply/eq_in_dlet => // m _; rewrite ssem_blockE.
-    - by apply: EBlock; exact: Hbody.
-  + move=> mu.
-    pose mu1 := pmf_restr `[{    e }] mu.
-    pose mu2 := pmf_restr `[{ ~~ e }] mu.
-    pose R1 x := `[< x = dssem ps' c1 mu1 >].
-    pose R2 x := `[< x = dssem ps' c2 mu2 >].
-    apply/(@EConseq (eqmu mu) (R1 ⊕ R2)) => //.
-    { move=> nu /oplusP[] [nu1 nu2 /= eqD] [/asboolP eq1 /asboolP eq2].
-      apply/implyP => Pmu.
-      have E : nu = dssem ps' (If e then c1 else c2) mu.
-      { apply/subpmf_eqP=> m; rewrite eqD !(eq1, eq2) /dssem bsemE.
-        rewrite [RHS](pmf_bind_additive (mu1 := mu1) (mu2 := mu2)).
-        - by apply/pmf_restrD.
-        congr (_ + _); apply/subpmf_eqP: m; apply/eq_in_dlet => //.
-        - by move=> m'; rewrite supp_pmf_restr => /andP[_ ->].
-        - move=> m'; rewrite supp_pmf_restr => /andP[_ /=].
-          by move/negbTE=> ->. }
-      by rewrite E; exact: (Hhl mu Pmu). }
-    pose P1 x := `[< x = mu1 >]; pose P2 x := `[< x = mu2 >].
-    apply/(@EConseq (P1 ⊕ P2) (R1 ⊕ R2)) => //.
-    * move=> nu /asboolP ->; apply/asboolP; exists (mu1, mu2) => /=.
-      - by apply/pmf_restrD. - by split; apply/asboolP.
-    apply/(EConseq _ _ (@ECond P1 R1 P2 R2 _ _ _ _ _ _ _ _)) => //.
-    * move=> nu /asboolP[] [nu1 nu2 /= eqD] [eq1 eq2].
-      apply/asboolP; exists (nu1, nu2) => //=.
-      split; apply/andP; split=> //; apply/asboolP => /= m.
-      - by move/asboolP: eq1=> ->; rewrite supp_pmf_restr=> /andP[].
-      - by move/asboolP: eq2=> ->; rewrite supp_pmf_restr=> /andP[].
-    * apply: (EConseq _ _ (ih1 (eqmu mu1) (eqmu (dssem ps' c1 mu1)) _ ps mu1)).
-      - by move=> nu /andP[H1 _].
-      - by move=> nu /= /implyP H; apply: H; apply/asboolP.
-      - by move=> nu /asboolP ->; apply/asboolP.
-    * apply: (EConseq _ _ (ih2 (eqmu mu2) (eqmu (dssem ps' c2 mu2)) _ ps mu2)).
-      - by move=> nu /andP[H1 _].
-      - by move=> nu /= /implyP H; apply: H; apply/asboolP.
-      - by move=> nu /asboolP ->; apply/asboolP.
-  + move=> mu.
-    have rc0 : forall d, sellora ps (pre_mgt) (cl_mgt ps') (eqmu d) (eqmu (dssem ps' c0 d)) c0.
-    { move=> d; apply: (EConseq _ _ (ih0 (eqmu d) (eqmu (dssem ps' c0 d)) _ ps d)).
-      - by move=> nu /asboolP ->; apply/asboolP.
-      - by move=> nu /= /implyP H; apply: H; apply/asboolP.
-      - by move=> nu /asboolP ->; apply/asboolP. }
-    pose I n := iter n (seqc^~ (IfT e then c0)) skip.
-    pose Ai n := eqmu (dssem ps' (I n) mu).
-    pose Bi n := eqmu (dssem ps' (I n ;; IfT e then abort) mu).
-    pose Qinf := eqmu (dssem ps' (While e Do c0) mu).
-    apply/(EConseq _ _ (@EWhileTClosed Ai Bi Qinf _ _ _ _ _ _ _ _)).
-    { by move=> nu /asboolP ->; apply/asboolP => /=;
-        rewrite /dssem !bsemE dlet_dunit_id. }
-    { move=> nu /andP[/asboolP -> _]; apply/implyP => Pmu.
-      exact: (Hhl mu Pmu). }
-    { move=> n; rewrite /Ai {2}/I; set D := dssem ps' (iter _ _ _) _.
-      have ->: D = dssem ps' (IfT e then c0) (dssem ps' (I n) mu)
-        by rewrite /D iterS dssem_seqE.
-      apply/rel_cpl_if; first exact: rc0.
-      by move=> d; apply: rel_cpl_skip. }
-    { move=> n; rewrite /Ai /Bi; set D := dssem ps' (_ ;; _) _.
-      have ->: D = dssem ps' (IfT e then abort) (dssem ps' (I n) mu)
-        by rewrite /D dssem_seqE.
-      apply/rel_cpl_if; first by move=> d; apply: rel_cpl_abort.
-      by move=> d; apply: rel_cpl_skip. }
-    { move=> nu Bnu cvg; apply/asboolP.
-      pose C n := dssem ps' (I n ;; IfT e then abort) mu.
-      transitivity (\lim_(n) C n); first apply/eq_dlim.
-      * by move=> n; move/asboolP: (Bnu n) => ->.
-      rewrite {}/C /dssem bsemE -dlim_let.
-      + by move => ?????; exact: homo_whilen.
-      apply/subpmf_eqP=> m; rewrite -[in RHS]pmf_lim_bump.
-      apply/subpmf_eqP: m; apply/eq_dlim=> n; apply/eq_in_dlet=> //.
-      move=> m _; rewrite whilen_iterc; rewrite !ssemE.
-      by apply/eq_in_dlet=> //; rewrite ssem_iterop_iterrev. }
-  + move=> mu.
-    pose d1 := dssem ps' c1 mu.
-    apply/(@ESeq (eqmu d1)).
-    - apply: (EConseq _ _ (ih1 (eqmu mu) (eqmu d1) _ ps mu)).
-      * by move=> nu /asboolP ->; apply/asboolP.
-      * by move=> nu /= /implyP H; apply: H; apply/asboolP.
-      * by move=> nu /asboolP ->; apply/asboolP.
-    - apply: (EConseq _ _ (ih2 (eqmu d1) (eqmu (dssem ps' c2 d1)) _ ps d1)).
-      * by move=> nu /asboolP ->; apply/asboolP.
-      * move=> nu /= /implyP H.
-        have Hd : nu = dssem ps' c2 d1 by apply/asboolP; apply: H; apply/asboolP.
-        by apply/implyP => Pmu; rewrite Hd /d1 -dssem_seqE; exact: (Hhl mu Pmu).
-      * by move=> nu /asboolP ->; apply/asboolP.
-  + (* call *)
-    move=> mu.
-    apply: H_khl.
-    apply: (H_adapt (P2 := pre_mgt f) (Q2 := cl_mgt ps' f)).
-    - by [].
-    - move=> m0 /asboolP -> m /asboolP ->.
-      apply/implyP => Pmu; have hQ := Hhl mu Pmu.
-      suff -> : dssem ps' (ps' f) mu = dssem ps' (call f) mu by exact: hQ.
-      by rewrite /dssem; apply/eq_in_dlet => // m1 _; rewrite ssem_call_eq.
-    - exact: H_call.
+move=> Hhl ps mu; apply: (EConseq _ _ (rel_cpl_exact ps ps' c mu)) => //.
+by move=> nu /asboolP ->; apply/implyP => /Hhl.
 Qed.
 
 Lemma rel_complete (c : cmd) (P : dassn) (Q : dassn2) ps:
@@ -977,52 +886,28 @@ Theorem kellora_complete: forall P c (Q: dassn2) ps pre post,
   kellora_ ps P Q c -> sellora2 ps pre post P Q c.
 Proof.
 move=> P c Q ps pre post Hvalid.
-(* term-wise identification of the k_inliner and ubnf approximations *)
-have KU : forall n c0 m, ssem_ (k_inliner_ps1 n ps) c0 m = ssem_aux (ubnf ps n) c0 m.
-by move=> n c0 m; rewrite ssem_aux_ssem_.
 have EA : forall f n mu, (\bind_(m <- mu) ssem_aux (ubnf ps n) (ps f) m)
                        = dssem (k_inliner_ps1 n ps) (ps f) mu.
-  by move=> f n mu; rewrite /dssem; apply/eq_in_dlet => // m _; rewrite KU.
-have Hcall_eq : forall n f mu, dssem (k_inliner_ps1 n ps) ((k_inliner_ps1 n ps) f) mu
-                             = dssem (k_inliner_ps1 n ps) (call f) mu.
-  by move=> n f mu; rewrite /dssem; apply/eq_in_dlet => // m _; rewrite ssem_call_eq.
-have mono : forall (c0 : cmd) x n1 n2, (n1 <= n2)%N ->
-    ssem_ (k_inliner_ps1 n1 ps) c0 x <=1 ssem_ (k_inliner_ps1 n2 ps) c0 x.
-  by move=> c0 x n1 n2 le; rewrite !KU; apply: mono_ssem_aux; exact: (homo_ubnf le).
-have Elim : forall c0 s, dssem ps c0 s = \lim_(n) dssem (k_inliner_ps1 n ps) c0 s.
-  move=> c0 s; rewrite /dssem [RHS]dlim_let; first by move=> ?????; exact: mono.
-  by apply/eq_in_dlet => // m0 _; rewrite dlim_inliner_ssem.
-have pS : forall (F : nat -> dassn2) k, post_shift F k.+1 = F k by [].
-have p0 : forall (F : nat -> dassn2), post_shift F 0%N = (fun _ => eqmu pmf_zero) by [].
-(* the shifted finite contract is exactly the exact contract of the n-th inlining *)
+  by move=> f n mu; apply/eq_in_dlet => // m _; rewrite ssem_aux_ssem_.
 have Ha : forall n f mu, post_shift (cl_mgt_n ps f) n mu = cl_mgt (k_inliner_ps1 n ps) f mu.
-  move=> n f mu; rewrite /cl_mgt Hcall_eq; case: n => [|k].
-  - rewrite p0.
-    suff -> : dssem (k_inliner_ps1 0 ps) (call f) mu = pmf_zero by [].
-    rewrite /dssem; transitivity (\bind_(m0 <- mu) (pmf_zero : Distr mem)).
-      by apply/eq_in_dlet => // m0 _; rewrite KU /=.
-    by apply/subpmf_eqP => x; rewrite pmf_bindC pmf_zeroE mulr0.
-  - rewrite pS.
-    suff -> : dssem (k_inliner_ps1 k.+1 ps) (call f) mu
-            = \bind_(m <- mu) ssem_aux (ubnf ps k) (ps f) m by rewrite /cl_mgt_n.
-    by rewrite /dssem; apply/eq_in_dlet => // m0 _; rewrite (inline2_split k 1) KU.
+  move=> n f mu; rewrite /cl_mgt.
+  have -> : dssem (k_inliner_ps1 n ps) (k_inliner_ps1 n ps f) mu
+          = dssem (k_inliner_ps1 n ps) (call f) mu.
+    by apply/eq_in_dlet => // m _; rewrite ssem_call_eq.
+  case: n => [|n]; first by rewrite dssem_inliner0_call.
+  by rewrite dssem_inlinerS_call /= /cl_mgt_n EA.
 apply: (@H_rec _ _ _ pre_mgt (cl_mgt ps) _ _ (cl_mgt_n ps)).
-- (* closure: the finite approximations converge to the exact semantics *)
-  move=> p s nu Hnu _; rewrite /cl_mgt /=; apply/asboolP.
-  have Hnu1 : forall n, nu n.+1 = dssem (k_inliner_ps1 n ps) (ps p) s.
-    move=> n; move: (Hnu n.+1); rewrite pS /cl_mgt_n /= => /asboolP ->.
-    exact: (EA p n s).
+- move=> p s nu Hnu _; rewrite /cl_mgt /=; apply/asboolP.
   have -> : \lim_(n) nu n = \lim_(n) nu n.+1.
     by apply/subpmf_eqP => x; rewrite pmf_lim_bump.
-  by rewrite (Elim (ps p) s); apply/eq_dlim => n; exact: (Hnu1 n).
-- (* body derivation at each depth, via completeness for the n-th inlining *)
-  move=> p' ps0 n.
+  rewrite dssem_inliner_lim; apply/eq_dlim => n.
+  by move: (Hnu n.+1); rewrite /= /cl_mgt_n => /asboolP ->; exact: EA.
+- move=> p' ps0 n.
   apply: (proj2 sellora_eq_post _ _ (cl_mgt (k_inliner_ps1 n ps))).
   + apply: (@rel_complete (ps p') (pre_mgt p') (cl_mgt_n ps p' n) (k_inliner_ps1 n ps)).
     by move=> mu _; rewrite /cl_mgt_n /= EA; apply/asboolP.
   + by move=> f mu; rewrite Ha.
-- (* the command c meets its contract assuming the exact call contract *)
-  by apply: rel_complete.
+-  by apply: rel_complete.
 Qed.
 
 Theorem ellora_complete: forall P c Q ps pre post,
