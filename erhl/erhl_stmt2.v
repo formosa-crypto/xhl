@@ -41,14 +41,10 @@ Local Notation rcond  := (@rcond R A B X Xg M).
 (* Mass-observing post-expectations                                      *)
 (* ==================================================================== *)
 
-(* [g m0 r1 r2 m']: initial memories [m0], output masses [r1] (left) and *)
-(* [r2] (right) of the final memories, final memories [m'].              *)
 Definition rcond2m := rmem -> \bar R -> \bar R -> rmem -> \bar R.
 
 Implicit Types (f : rcond) (g : rcond2m) (c d : cmd) (ps : psi).
 
-(* The output masses of [c] and [d] at the final memories [m'], when    *)
-(* started in [m].                                                       *)
 Definition rmass ps c d (g : rcond2m) (m : rmem) : rcond :=
   fun m' => g m (ssem_ ps c m.1 m'.1)%:E (ssem_ ps d m.2 m'.2)%:E m'.
 
@@ -73,14 +69,12 @@ Lemma erhl_kerhl2 ps f c d (g : rcond) :
   kerhl2_ ps f c d (fun _ _ _ => g) <-> erhl_ ps f c d g.
 Proof. by split=> h m; case: (h m) => nu ??; exists nu. Qed.
 
-(* Monotonicity of a post-expectation in both masses.                   *)
 Definition rcond2_mono g :=
   forall (r1 r1' r2 r2' : \bar R), (r1 <= r1')%E -> (r2 <= r2')%E ->
     forall m0 m, (g m0 r1 r2 m <= g m0 r1' r2' m)%E.
 
 Definition rcond2_pos g := forall m0 r1 r2 m, (0 <= g m0 r1 r2 m)%E.
 
-(* Swapping the two sides; the masses are swapped as well.              *)
 Definition rswap2m g : rcond2m :=
   fun m0 r1 r2 m => g (m0.2, m0.1) r2 r1 (m.2, m.1).
 
@@ -128,8 +122,6 @@ Definition rcl2_post_pos (cl : rphi2) :=
 Definition rcl2_post_mono (cl : rphi2) :=
   forall o1 o2, rcond2_mono (get_post2 (cl o1 o2)).
 
-(* [skip ~ skip] (the [(None, None)] pair) is valid: both output masses *)
-(* are 1 and the final memories are the initial ones.                    *)
 Definition rcl2_skip_valid (cl : rphi2) :=
   forall s : rmem,
     (get_post2 (cl None None) s 1%E 1%E s <= get_pre2 (cl None None) s)%E.

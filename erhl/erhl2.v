@@ -18,7 +18,6 @@ From xhl.prhl           Require Import prhl.
 From xhl.ehl            Require Import ehl_stmt.
 From xhl.ehl            Require ehl.
 From xhl.hl             Require hl.
-From xhl.strassen       Require Import deficiency.
 From xhl.erhl          Require Import erhl_mem erhl_stmt star erhl erhl_stmt2.
 
 Import GRing.Theory Order.Theory Num.Theory.
@@ -359,108 +358,117 @@ by rewrite !ssem_aux_ssem_; exact: (h n m).
 Qed.
 
 (* -------------------------------------------------------------------- *)
-(* Strassen at a truncation level                                        *)
+(* Monotonicity of [psharp] in the post and in the distributions        *)
 
-Lemma pr_dstarE {T : choiceType} (d : Distr T) (E : pred (option T)) :
-  \P_[dstar d] E = \P_[d] [pred a | E (Some a)] + (1 - dweight d) * (E None)%:R.
+Lemma psharp_le (d1 d2 : Distr M) (g g' : rcond) :
+  (forall m, (g m <= g' m)%E) -> (psharp g d1 d2 <= psharp g' d1 d2)%E.
 Proof.
-have prM (U : choiceType) (mu : Distr U) (P : pred U) :
-    \P_[mu] P = pmf_margin P mu true.
-+ rewrite -[RHS]pmf_prob_pred1 pmf_prob_margin.
-  by apply: eq_pmf_prob => x; rewrite !inE eqb_id.
-rewrite (prM _ (dstar d)) (prM _ d [pred a | E (Some a)]).
-by rewrite /pmf_margin pmf_bind_dstar pmf_retE eqb_id.
+move=> hle; rewrite [X in (_ <= X)%E]/psharp.
+apply: le_ereal_inf => _ [nu hnu <-].
+apply: (le_trans (psharp_lbound _ _ _ _ hnu)); apply: expectation_le.
+by case=> [[a|] [b|]]; rewrite /rstar /=; [exact: hle | exact: lexx..].
 Qed.
 
-(* Every star-coupling of full distributions is a coupling, so a        *)
-(* separable post has expectation the sum of the marginal expectations. *)
-Lemma espe_full_sum (D1 D2 : Distr M) nu (psi chi : M -> \bar R) :
-  dweight D1 = 1 -> dweight D2 = 1 ->
-  (forall a, (0 <= psi a)%E) -> (forall b, (0 <= chi b)%E) ->
-  scoupling D1 D2 nu ->
-  \E_(nu) [rstar (fun m' : rmem => (psi m'.1 + chi m'.2)%E)]
-  = (\E_(D1) [psi] + \E_(D2) [chi])%E.
+(* [pthin r a]: the point [a] kept with probability [r].                *)
+Definition pthin (r : R) (a : M) : Distr M :=
+  \bind_(b <- pmf_flip r) (if b then pmf_ret a else pmf_zero).
+
+Lemma pthin_neq r a x : a != x -> pthin r a x = 0.
 Proof.
-move=> w1 w2 hp hc hnu.
-rewrite (espe_rstarD nu (fun m' : rmem => psi m'.1) (fun m' : rmem => chi m'.2)
-           (fun m => hp _) (fun m => hc _)).
-pose P1 (o : option M) := if o is Some a then psi a else 0%E.
-pose P2 (o : option M) := if o is Some b then chi b else 0%E.
-have hP1 : forall o, (0 <= P1 o)%E by case=> [a|] /=; [exact: hp | exact: lexx].
-have hP2 : forall o, (0 <= P2 o)%E by case=> [b|] /=; [exact: hc | exact: lexx].
-have -> : \E_(nu) [rstar (fun m' : rmem => psi m'.1)] = \E_(nu) [P1 \o fst].
-+ apply: mem_expectation => -[[a|] [b|]] hq //;
-    have := scoupling_full_supp _ _ _ w1 w2 hnu _ hq; done.
-have -> : \E_(nu) [rstar (fun m' : rmem => chi m'.2)] = \E_(nu) [P2 \o snd].
-+ apply: mem_expectation => -[[a|] [b|]] hq //;
-    have := scoupling_full_supp _ _ _ w1 w2 hnu _ hq; done.
-rewrite -(expectation_dmargin _ _ hP1) -(expectation_dmargin _ _ hP2).
-rewrite (proj1 hnu) (proj2 hnu).
-by rewrite (espe_dstar _ _ hP1) // (espe_dstar _ _ hP2).
+move=> hax; rewrite /pthin -pmf_prob_pred1 pmf_prob_bind.
+have -> : (fun b : bool => \P_[if b then pmf_ret a else @pmf_zero R M] (pred1 x))
+        = (fun=> 0).
++ by apply/funext => -[] /=; rewrite ?pmf_prob_ret /= ?(negbTE hax) ?pmf_prob_zero.
+exact: pmf_expectation0.
 Qed.
 
-Lemma arith_strassen (a r w e : R) :
-  a + (w - r) <= 1 + e -> a <= r + (1 - w) + e.
+Lemma pthin_eq r a : 0 <= r <= 1 -> pthin r a a = r.
 Proof.
-move=> h; rewrite -lerBlDr addrCA lerBlDr addrAC.
-by move: h; rewrite -lerBrDr opprB.
+move=> hr; rewrite /pthin -pmf_prob_pred1 pmf_prob_bind.
+have -> : (fun b : bool => \P_[if b then pmf_ret a else @pmf_zero R M] (pred1 a))
+        = (fun b : bool => ((pred1 true b)%:R : R)).
++ by apply/funext => -[] /=; rewrite ?pmf_prob_ret /= ?eqxx ?pmf_prob_zero.
+by rewrite -pmf_prob_expectation pmf_prob_pred1 pmf_flipE (@minmax_clamp _ 0 1 r hr).
 Qed.
 
-(* Strassen's theorem with deficiency for sub-distributions and         *)
-(* star-couplings: [Rl] is extended to relate every [None].             *)
-Lemma strassen_star (mu1 mu2 : Distr M) (Rl : rel M) (delta : R) :
-  0 <= delta ->
-  (forall p : pred M,
-     \P_[mu1] p + \P_[mu2] (predC (rimage Rl p)) <= 1 + delta) ->
-  exists2 nu, scoupling mu1 mu2 nu &
-    (\E_(nu) [rstar (fun m' : rmem => ((~~ Rl m'.1 m'.2)%:R)%:E)]
-       <= delta%:E)%E.
+Lemma ratio_bound (x y : R) : 0 <= x <= y -> 0 <= x / y <= 1.
 Proof.
-move=> hd0 hM.
-pose Rl' : rel (option M) := fun o1 o2 =>
-  if (o1, o2) is (Some a, Some b) then Rl a b else true.
-have hM' : forall p : pred (option M),
-    \P_[dstar mu1] p <=
-    \P_[dstar mu2] [pred y | `[< exists2 x, x \in p & Rl' x y >]] + delta.
-+ move=> p; case/boolP: (p None) => hpN.
-  - have -> : \P_[dstar mu2] [pred y | `[< exists2 x, x \in p & Rl' x y >]]
-            = \P_[dstar mu2] predT.
-    * by apply: eq_pmf_prob => y; rewrite !inE; apply/asboolP; exists None.
-    rewrite dweight_dstar; apply: (le_trans (pmf_prob_le1 _ _)).
-    by rewrite lerDl.
-  rewrite pr_dstarE (negbTE hpN) mulr0 addr0.
-  pose p' : pred M := [pred a | p (Some a)].
-  case: (pselect (exists a, p (Some a))) => [[a0 ha0]|hne]; last first.
-  - have -> : \P_[mu1] [pred a | p (Some a)] = 0.
-    * rewrite -(pmf_prob_pred0 mu1); apply: eq_pmf_prob => a; rewrite !inE.
-      by apply/negbTE/negP => ha; apply: hne; exists a.
-    by rewrite addr_ge0 // pmf_prob_ge0.
-  have himg : \P_[dstar mu2] [pred y | `[< exists2 x, x \in p & Rl' x y >]]
-            = \P_[mu2] (rimage Rl p') + (1 - dweight mu2) * 1.
-  - rewrite pr_dstarE; congr (_ + _ * _).
-    * apply: eq_pmf_prob => b; rewrite !inE /=; apply/asboolP/asboolP.
-      + case=> -[a|] hx hR.
-        - by exists a; apply/andP; split.
-        by exfalso; move/negP: hpN; apply; exact: hx.
-      by case=> a /andP[ha hR]; exists (Some a).
-    have hN : `[< exists2 x : option M, x \in p & Rl' x None >].
-    + by apply/asboolP; exists (Some a0).
-    by rewrite /= hN mulr1n.
-  rewrite himg mulr1; apply: arith_strassen.
-  by move: (hM p'); rewrite pmf_prob_predC.
-have [kap [hk1 hk2] hle] :=
-  strassen_coupling (dweight_dstar mu1) (dweight_dstar mu2) hd0 hM'.
-exists kap; first by split.
-have -> : \E_(kap) [rstar (fun m' : rmem => ((~~ Rl m'.1 m'.2)%:R)%:E)]
-        = (\P_[kap] [pred q | ~~ Rl' q.1 q.2])%:E.
-+ rewrite -expectation_pmf_prob; apply: expectation_eq.
-  by case=> [[a|] [b|]]; rewrite /rstar.
-by rewrite lee_fin.
+case/andP=> hx hxy; rewrite divr_ge0 ?(le_trans hx hxy) //=.
+have [->|hy] := eqVneq y 0; first by rewrite invr0 mulr0 ler01.
+have hy0 : 0 < y by rewrite lt_def hy (le_trans hx hxy).
+by rewrite ler_pdivrMr // mul1r.
 Qed.
 
-(* The premises hold at every level, hence at the limit, where AST     *)
-(* gives the conclusion and Strassen's inequality; the inequality       *)
-(* transfers to the (dominated) level-n distributions.                  *)
+(* Thinning [D] pointwise by the ratio [mu / D] gives back [mu].        *)
+Lemma bind_pthin (D mu : Distr M) :
+  mu <=1 D -> \bind_(a <- D) pthin (mu a / D a) a =1 mu.
+Proof.
+move=> hle x; rewrite -pmf_prob_pred1 pmf_prob_bind.
+have -> : (fun a => \P_[pthin (mu a / D a) a] (pred1 x))
+        = (fun a => (mu x / D x) * (pred1 x a)%:R).
++ apply/funext => a; rewrite pmf_prob_pred1.
+  have [<-|hax] := eqVneq a x.
+  - have hr : 0 <= mu a / D a <= 1.
+    + by apply: ratio_bound; rewrite subpmf_ge0 /=; exact: hle.
+    have -> : pred1 a a = true := eqxx a.
+    by rewrite pthin_eq // mulr1n mulr1.
+  have -> : pred1 x a = false := negbTE hax.
+  by rewrite pthin_neq // mulr0n mulr0.
+rewrite pmf_expectationZ; first by move=> a; rewrite ler0n.
+rewrite -pmf_prob_expectation pmf_prob_pred1.
+have [hD|hD] := eqVneq (D x) 0; last by rewrite divfK.
+rewrite hD invr0 !mulr0; apply/esym/eqP.
+by rewrite eq_le subpmf_ge0 andbT -hD; exact: hle.
+Qed.
+
+(* Domination monotonicity: thin an optimal star-coupling of [D1, D2]   *)
+(* independently on each side by the ratios [mui / Di].                 *)
+Lemma psharp_dom_mono (mu1 mu2 D1 D2 : Distr M) (h : rcond) :
+  (forall m, (0 <= h m)%E) -> mu1 <=1 D1 -> mu2 <=1 D2 ->
+  (psharp h mu1 mu2 <= psharp h D1 D2)%E.
+Proof.
+move=> hh le1 le2.
+have [nu hnu <-] := psharp_attained D1 D2 h hh.
+pose t1 a := pthin (mu1 a / D1 a) a.
+pose t2 b := pthin (mu2 b / D2 b) b.
+pose k (q : option M * option M) := dprod (ostar t1 q.1) (ostar t2 q.2).
+have wost : forall (t : M -> Distr M) o, dweight (ostar t o) = 1.
++ by move=> t [a|] /=; [exact: dweight_dstar | rewrite pmf_prob_ret].
+have hk : scoupling mu1 mu2 (\bind_(q <- nu) k q).
++ apply: (scoupling_eq _ _ _ _ _ (bind_pthin _ _ le1) (bind_pthin _ _ le2)).
+  by apply: scoupling_dlet => // q; [exact: dfst_dprod | exact: dsnd_dprod].
+have osupp : forall (mu D : Distr M) (o o' : option M),
+    ostar (fun a => pthin (mu a / D a) a) o o' != 0 -> o' = o \/ o' = None.
++ move=> mu D [a|] [x|] hx; [| by right | | by right].
+  - case: (eqVneq a x) => [<-|hax]; first by left.
+    by move: hx; rewrite /= dstar_someE pthin_neq // eqxx.
+  by move: hx; rewrite /= pmf_retE /= mulr0n eqxx.
+have rmono : forall q q' : option M * option M,
+    (q'.1 = q.1 \/ q'.1 = None) -> (q'.2 = q.2 \/ q'.2 = None) ->
+    (rstar h q' <= rstar h q)%E.
++ move=> [o1 o2] [o1' o2'] /= [e1|e1] [e2|e2]; subst o1' o2';
+    by case: o1 o2 => [a|] [b|]; rewrite /rstar /=; first [exact: lexx | exact: hh].
+have hrs : forall q, (0 <= rstar h q)%E by move=> q; exact: ge0_rstar.
+apply: (le_trans (psharp_lbound _ _ _ _ hk)).
+rewrite expectation_pmf_bind //; apply: expectation_le => q.
+have wk : dweight (k q) = 1 by rewrite -dweight_dfst dfst_dprod.
+have := expectation_pmf_cst (k q) (rstar h q); rewrite wk mul1e => hc.
+rewrite -[X in (_ <= X)%E]hc !expectation_pmfE; apply: le_esum => q' _.
+have [->|hq'] := eqVneq (k q q') 0; first by rewrite !mule0; exact: lexx.
+apply: lee_wpmul2r; first by rewrite lee_fin subpmf_ge0.
+have s1 : ostar t1 q.1 q'.1 != 0.
++ apply: contra hq' => /eqP h0; rewrite eq_le subpmf_ge0 andbT.
+  by have := le_dfst (k q) q'; rewrite dfst_dprod // h0.
+have s2 : ostar t2 q.2 q'.2 != 0.
++ apply: contra hq' => /eqP h0; rewrite eq_le subpmf_ge0 andbT.
+  by have := le_dsnd (k q) q'; rewrite dsnd_dprod // h0.
+by apply: rmono; [exact: (osupp _ _ _ _ s1) | exact: (osupp _ _ _ _ s2)].
+Qed.
+
+(* -------------------------------------------------------------------- *)
+(* Strassen at a truncation level: the premises hold at every level,    *)
+(* hence at the limit, where AST gives the conclusion; it transfers to  *)
+(* the (dominated) level-n distributions by [psharp_dom_mono].          *)
 Lemma strassen_level (Rl : rel M) f c d n :
   lossless_ps ps predT c -> lossless_ps ps predT d ->
   (forall (P : pred M) k,
@@ -469,33 +477,15 @@ Lemma strassen_level (Rl : rel M) f c d n :
   erhl_ (psn n) f c d (fun m' : rmem => ((~~ Rl m'.1 m'.2)%:R)%:E).
 Proof.
 move=> hc hd hlev m.
-have hpos : forall b : bool, (0 <= (b%:R)%:E :> \bar R)%E.
+have hb : forall b : bool, (0 <= (b%:R)%:E :> \bar R)%E.
 + by move=> b; rewrite lee_fin ler0n.
 have hlim : erhl_ ps f c d (fun m' : rmem => ((~~ Rl m'.1 m'.2)%:R)%:E).
 + apply: erhl_strassen => // P; apply: erhl_lim => [m'|k]; last exact: hlev.
   by rewrite lee_fin addr_ge0 ?ler0n.
-case: (hlim m) => nu0 _ hle0.
-have hf0 : (0 <= f m)%E.
-+ by apply: le_trans hle0; apply: ge0_espe_rstar => m'; exact: hpos.
-case: (eqVneq (f m) (+oo)%E) => [hoo|hnoo].
-+ have [nu hnu] := exists_scoupling (ssem_ (psn n) c m.1) (ssem_ (psn n) d m.2).
-  by exists nu => //; rewrite hoo leey.
-have [delta hdE] : exists delta : R, f m = delta%:E.
-+ by exists (fine (f m)); rewrite fineK // ge0_fin_numE // ltey.
-rewrite hdE; apply: strassen_star => [|p]; first by rewrite -lee_fin -hdE.
-case: (erhl_strassenInv ps Rl f c d p hlim m) => nu hnu hle.
-have e : \E_(nu) [rstar (fun m' : rmem =>
-                   ((p m'.1)%:R + (~~ rimage Rl p m'.2)%:R)%:E)]
-       = (\P_[ssem_ ps c m.1] p + \P_[ssem_ ps d m.2] (predC (rimage Rl p)))%:E.
-+ rewrite EFinD -!expectation_pmf_prob.
-  rewrite -(espe_full_sum _ _ _ _ _ (hc m.1 isT) (hd m.2 isT)
-              (fun _ => hpos _) (fun _ => hpos _) hnu).
-  by apply: expectation_eq => -[[a|] [b|]]; rewrite /rstar //= EFinD.
-apply: (@le_trans _ _ (\P_[ssem_ ps c m.1] p
-                        + \P_[ssem_ ps d m.2] (predC (rimage Rl p)))).
-+ by apply: lerD; apply: le_pmf_prob => x _ _; exact: ssem_level_le.
-rewrite -lee_fin -e; apply: (le_trans hle).
-by rewrite hdE EFinD.
+apply/(erhl_ierhl_pt _ _ _ _ (fun m' => hb _)).
+apply: (le_trans (psharp_dom_mono _ _ _ _ _ (fun m' => hb _) (ssem_level_le _ _ _)
+                                   (ssem_level_le _ _ _))).
+exact: (erhl_ierhl_ptL _ _ _ _ (hlim m)).
 Qed.
 
 (* -------------------------------------------------------------------- *)
@@ -607,6 +597,42 @@ Corollary kerhl2_sound0 f c d (g : rmem -> rmem -> \bar R) :
   derivable2 ps rcl2_empty f c d (fun s0 _ _ s => g s0 s) -> kerhl_ ps f c d g.
 Proof. by move=> hg; apply: kerhl2_sound => // n; exact: valid_cl_n_empty. Qed.
 
+(* -------------------------------------------------------------------- *)
+(* Soundness from validity of the contracts at the limit                 *)
+
+Definition valid_cl cl :=
+  rcl2_post_pos cl /\
+  forall o1 o2, kerhl2_ ps (get_pre2 (cl o1 o2))
+                  (ocmd o1) (ocmd o2) (get_post2 (cl o1 o2)).
+
+(* Level-n masses are below the limit masses, so a mass-monotone post   *)
+(* decreases, and the level-n distributions are dominated.              *)
+Lemma valid_cl_to_n cl :
+  rcl2_post_mono cl -> valid_cl cl -> forall n, valid_cl_n n cl.
+Proof.
+move=> hmono [hpos hv] n; split=> // o1 o2 m.
+set g := get_post2 (cl o1 o2).
+have hg : forall m', (0 <= rmass ps (ocmd o1) (ocmd o2) g m m')%E.
++ by move=> m'; exact: hpos.
+apply/(erhl_ierhl_pt _ _ _ _ (fun m' => hpos _ _ _ _ _ _)).
+apply: (le_trans (psharp_le _ _ _ (rmass ps (ocmd o1) (ocmd o2) g m) _)).
++ by move=> m'; rewrite /rmass; apply: hmono; rewrite lee_fin; exact: ssem_level_le.
+apply: (le_trans (psharp_dom_mono _ _ _ _ _ hg (ssem_level_le _ _ _)
+                                   (ssem_level_le _ _ _))).
+by apply: erhl_ierhl_ptL; exact: (hv o1 o2 m).
+Qed.
+
+Theorem erhl2_sound_lim cl f c d (g : rcond) :
+  rcl2_post_mono cl -> (forall m, (0 <= g m)%E) ->
+  valid_cl cl -> derivable ps cl f c d g -> erhl_ ps f c d g.
+Proof. by move=> hm hg hv; apply: erhl2_sound => //; exact: valid_cl_to_n. Qed.
+
+Theorem kerhl2_sound_lim cl f c d (g : rmem -> rmem -> \bar R) :
+  rcl2_post_mono cl -> (forall m0 m, (0 <= g m0 m)%E) ->
+  valid_cl cl ->
+  derivable2 ps cl f c d (fun s0 _ _ s => g s0 s) -> kerhl_ ps f c d g.
+Proof. by move=> hm hg hv; apply: kerhl2_sound => //; exact: valid_cl_to_n. Qed.
+
 End Sound.
 
 (* ==================================================================== *)
@@ -638,15 +664,6 @@ Lemma psharp_dunitR (d1 : Distr M) (b : M) (g : rcond) :
 Proof.
 move=> hg; have [nu hnu heq] := psharp_attained d1 (pmf_ret b) g hg.
 by rewrite -heq (espe_scoupling_dunitR _ _ _ _ hg hnu).
-Qed.
-
-Lemma psharp_le (d1 d2 : Distr M) (g g' : rcond) :
-  (forall m, (g m <= g' m)%E) -> (psharp g d1 d2 <= psharp g' d1 d2)%E.
-Proof.
-move=> hle; rewrite [X in (_ <= X)%E]/psharp.
-apply: le_ereal_inf => _ [nu hnu <-].
-apply: (le_trans (psharp_lbound _ _ _ _ hnu)); apply: expectation_le.
-by case=> [[a|] [b|]]; rewrite /rstar /=; [exact: hle | exact: lexx..].
 Qed.
 
 (* Derived rule: plain weakening.                                       *)
@@ -1030,10 +1047,9 @@ by move/kerhl2_erhl: hv; apply.
 Qed.
 
 (* -------------------------------------------------------------------- *)
-(* Main completeness theorem (paper Thm 4.7, hence Thm 6.1(2)),         *)
-(* with [⊕ := +]                                                         *)
+(* Main completeness theorem (paper Thm 4.7, hence Thm 6.1(2))          *)
 
-Lemma expectationD_ge0 (d : Distr M) (F1 F2 : M -> \bar R) :
+Lemma expectationD_ge0 {T : choiceType} (d : R.-pmf T) (F1 F2 : T -> \bar R) :
   (forall x, (0 <= F1 x)%E) -> (forall x, (0 <= F2 x)%E) ->
   \E_(d) [fun x => (F1 x + F2 x)%E] = (\E_(d) [F1] + \E_(d) [F2])%E.
 Proof.
@@ -1043,52 +1059,142 @@ move=> h1 h2; rewrite !expectation_pmfE -esumD.
 by apply: eq_esum => x _; rewrite (ge0_muleDl _ (h1 x) (h2 x)).
 Qed.
 
-Lemma expectation_cst1 (d : Distr M) (k : \bar R) :
+Lemma expectation_cst1 {T : choiceType} (d : R.-pmf T) (k : \bar R) :
   dweight d = 1 -> \E_(d) [fun _ => k] = k.
 Proof.
 move=> w; have h := expectation_pmf_cst d k.
 by rewrite w mul1e in h; exact: h.
 Qed.
 
-(* The pre-expectation of the two-sided most-general judgment, for a    *)
-(* separable post and full output distributions.                         *)
-Lemma mg2_sum (D1 D2 : Distr M) (psi chi : M -> \bar R) :
+(* The paper's hypothesis on [⊕]: it commutes with expectations of     *)
+(* non-negative functions under full distributions.                     *)
+Definition op_expect (op : \bar R -> \bar R -> \bar R) :=
+  forall (T : choiceType) (mu : R.-pmf T) (F1 F2 : T -> \bar R),
+    dweight mu = 1 -> (forall t, (0 <= F1 t)%E) -> (forall t, (0 <= F2 t)%E) ->
+    \E_(mu) [fun t => op (F1 t) (F2 t)] = op (\E_(mu) [F1]) (\E_(mu) [F2]).
+
+Definition op_ge0 (op : \bar R -> \bar R -> \bar R) :=
+  forall x y, (0 <= x)%E -> (0 <= y)%E -> (0 <= op x y)%E.
+
+Section Op.
+Variables (op : \bar R -> \bar R -> \bar R) (hop : op_expect op).
+Variable (hop0 : op_ge0 op).
+
+(* Every star-coupling of full distributions is a coupling, so a        *)
+(* separable post has the expectation [E_D1[psi] ⊕ E_D2[chi]].          *)
+Lemma espe_full_op (D1 D2 : Distr M) nu (psi chi : M -> \bar R) :
   dweight D1 = 1 -> dweight D2 = 1 ->
   (forall a, (0 <= psi a)%E) -> (forall b, (0 <= chi b)%E) ->
-  \E_(D1) [fun a => \E_(D2) [fun b => (psi a + chi b)%E]]
-  = (\E_(D1) [psi] + \E_(D2) [chi])%E.
+  scoupling D1 D2 nu ->
+  \E_(nu) [rstar (fun m' : rmem => op (psi m'.1) (chi m'.2))]
+  = op (\E_(D1) [psi]) (\E_(D2) [chi]).
+Proof.
+move=> w1 w2 hp hc hnu.
+pose P1 (o : option M) := if o is Some a then psi a else 0%E.
+pose P2 (o : option M) := if o is Some b then chi b else 0%E.
+have hP1 : forall o, (0 <= P1 o)%E by case=> [a|] /=; [exact: hp | exact: lexx].
+have hP2 : forall o, (0 <= P2 o)%E by case=> [b|] /=; [exact: hc | exact: lexx].
+have -> : \E_(nu) [rstar (fun m' : rmem => op (psi m'.1) (chi m'.2))]
+        = \E_(nu) [fun q => op ((P1 \o fst) q) ((P2 \o snd) q)].
++ apply: mem_expectation => -[[a|] [b|]] hq //;
+    have := scoupling_full_supp _ _ _ w1 w2 hnu _ hq; done.
+rewrite (hop _ _ _ _ (dweight_scoupling _ _ _ hnu) (fun q => hP1 _) (fun q => hP2 _)).
+rewrite -(expectation_dmargin _ _ hP1) -(expectation_dmargin _ _ hP2).
+rewrite (proj1 hnu) (proj2 hnu).
+by rewrite (espe_dstar _ _ hP1) // (espe_dstar _ _ hP2).
+Qed.
+
+(* The pre-expectation of the two-sided most-general judgment, for a    *)
+(* separable post and full output distributions.                         *)
+Lemma mg2_op (D1 D2 : Distr M) (psi chi : M -> \bar R) :
+  dweight D1 = 1 -> dweight D2 = 1 ->
+  (forall a, (0 <= psi a)%E) -> (forall b, (0 <= chi b)%E) ->
+  \E_(D1) [fun a => \E_(D2) [fun b => op (psi a) (chi b)]]
+  = op (\E_(D1) [psi]) (\E_(D2) [chi]).
 Proof.
 move=> w1 w2 hp hc.
-have e1 : (fun a => \E_(D2) [fun b => (psi a + chi b)%E])
-          =1 (fun a => (psi a + \E_(D2) [chi])%E).
-+ move=> a.
-  rewrite (expectationD_ge0 D2 (fun _ => psi a) chi (fun _ => hp a) hc).
+have e1 : (fun a => \E_(D2) [fun b => op (psi a) (chi b)])
+          =1 (fun a => op (psi a) (\E_(D2) [chi])).
++ move=> a; rewrite (hop _ D2 (fun _ => psi a) chi w2 (fun _ => hp a) hc).
   by rewrite (expectation_cst1 _ _ w2).
 rewrite (expectation_eq _ e1).
-rewrite (expectationD_ge0 D1 psi (fun _ => \E_(D2) [chi]) hp
+rewrite (hop _ D1 psi (fun _ => \E_(D2) [chi]) w1 hp
            (fun _ => ge0_expectation _ _ hc)).
 by rewrite (expectation_cst1 _ _ w1).
 Qed.
 
 (* (3) => (1), for any contract environment.                            *)
+Theorem erhl2_complete_op cl c d f (psi chi : M -> \bar R) :
+  lossless_ps ps predT c -> lossless_ps ps predT d ->
+  (forall a, (0 <= psi a)%E) -> (forall b, (0 <= chi b)%E) ->
+  (forall m : rmem,
+     (op (\E_(ssem_ ps c m.1) [psi]) (\E_(ssem_ ps d m.2) [chi]) <= f m)%E) ->
+  derivable ps cl f c d (fun m' : rmem => op (psi m'.1) (chi m'.2)).
+Proof.
+move=> hc hd hp hq h.
+have hg : forall m' : rmem, (0 <= op (psi m'.1) (chi m'.2))%E.
++ by move=> m'; apply: hop0; [exact: hp | exact: hq].
+apply: (H_Weaken _ _ _ _ (fun m' : rmem => op (psi m'.1) (chi m'.2)) _ _ hg
+          (erhl2_mg2 cl c d _ hg)) => m; last exact: lexx.
+rewrite /= (mg2_op _ _ _ _ (hc m.1 isT) (hd m.2 isT) hp hq).
+exact: h.
+Qed.
+
+(* Paper Thm 4.7: for AST programs,                                     *)
+(*   (1) derivable  <->  (2) valid  <->  (3) E_c[psi] ⊕ E_d[chi] <= f.  *)
+Theorem thm_4_7_op c d f (psi chi : M -> \bar R) :
+  lossless_ps ps predT c -> lossless_ps ps predT d ->
+  (forall a, (0 <= psi a)%E) -> (forall b, (0 <= chi b)%E) ->
+  let g := fun m' : rmem => op (psi m'.1) (chi m'.2) in
+  (derivable ps rcl2_empty f c d g <-> erhl_ ps f c d g) /\
+  (erhl_ ps f c d g <->
+     forall m : rmem,
+       (op (\E_(ssem_ ps c m.1) [psi]) (\E_(ssem_ ps d m.2) [chi]) <= f m)%E).
+Proof.
+move=> hc hd hp hq g.
+have hg : forall m', (0 <= g m')%E.
++ by move=> m'; apply: hop0; [exact: hp | exact: hq].
+have h23 : erhl_ ps f c d g ->
+    forall m : rmem,
+      (op (\E_(ssem_ ps c m.1) [psi]) (\E_(ssem_ ps d m.2) [chi]) <= f m)%E.
++ move=> hv m; case: (hv m) => nu hnu hle.
+  by rewrite -(espe_full_op _ _ _ _ _ (hc m.1 isT) (hd m.2 isT) hp hq hnu).
+have h31 := erhl2_complete_op rcl2_empty c d f psi chi hc hd hp hq.
+split; split=> [h|h].
+- exact: (erhl2_sound0 ps _ _ _ _ hg h).
+- exact: (h31 (h23 h)).
+- exact: h23.
+by apply: (erhl2_sound0 ps _ _ _ _ hg); exact: h31.
+Qed.
+
+End Op.
+
+(* -------------------------------------------------------------------- *)
+(* The instance [⊕ := +]                                                 *)
+
+Lemma op_expect_add : op_expect (fun x y => (x + y)%E).
+Proof. by move=> T mu F1 F2 _ h1 h2; exact: expectationD_ge0. Qed.
+
+Lemma op_ge0_add : op_ge0 (fun x y => (x + y)%E).
+Proof. by move=> x y hx hy; exact: adde_ge0. Qed.
+
+Lemma espe_full_sum (D1 D2 : Distr M) nu (psi chi : M -> \bar R) :
+  dweight D1 = 1 -> dweight D2 = 1 ->
+  (forall a, (0 <= psi a)%E) -> (forall b, (0 <= chi b)%E) ->
+  scoupling D1 D2 nu ->
+  \E_(nu) [rstar (fun m' : rmem => (psi m'.1 + chi m'.2)%E)]
+  = (\E_(D1) [psi] + \E_(D2) [chi])%E.
+Proof. exact: (espe_full_op _ op_expect_add). Qed.
+
 Theorem erhl2_complete_sum cl c d f (psi chi : M -> \bar R) :
   lossless_ps ps predT c -> lossless_ps ps predT d ->
   (forall a, (0 <= psi a)%E) -> (forall b, (0 <= chi b)%E) ->
   (forall m : rmem,
      (\E_(ssem_ ps c m.1) [psi] + \E_(ssem_ ps d m.2) [chi] <= f m)%E) ->
   derivable ps cl f c d (fun m' : rmem => (psi m'.1 + chi m'.2)%E).
-Proof.
-move=> hc hd hp hq h.
-have hg : forall m' : rmem, (0 <= psi m'.1 + chi m'.2)%E.
-+ by move=> m'; apply: adde_ge0; [exact: hp | exact: hq].
-apply: (H_Weaken _ _ _ _ (fun m' : rmem => (psi m'.1 + chi m'.2)%E) _ _ hg
-          (erhl2_mg2 cl c d _ hg)) => m; last exact: lexx.
-rewrite /= (mg2_sum _ _ _ _ (hc m.1 isT) (hd m.2 isT) hp hq).
-exact: h.
-Qed.
+Proof. exact: (erhl2_complete_op _ op_expect_add op_ge0_add). Qed.
 
-(* Paper Thm 4.7 with [⊕ := +]: for AST programs,                      *)
-(*   (1) derivable  <->  (2) valid  <->  (3) E_c[psi] + E_d[chi] <= f.  *)
+(* Paper Thm 4.7 with [⊕ := +].                                         *)
 Theorem thm_4_7 c d f (psi chi : M -> \bar R) :
   lossless_ps ps predT c -> lossless_ps ps predT d ->
   (forall a, (0 <= psi a)%E) -> (forall b, (0 <= chi b)%E) ->
@@ -1097,23 +1203,62 @@ Theorem thm_4_7 c d f (psi chi : M -> \bar R) :
   (erhl_ ps f c d g <->
      forall m : rmem,
        (\E_(ssem_ ps c m.1) [psi] + \E_(ssem_ ps d m.2) [chi] <= f m)%E).
-Proof.
-move=> hc hd hp hq g.
-have hg : forall m', (0 <= g m')%E.
-+ by move=> m'; apply: adde_ge0; [exact: hp | exact: hq].
-have h23 : erhl_ ps f c d g ->
-    forall m : rmem,
-      (\E_(ssem_ ps c m.1) [psi] + \E_(ssem_ ps d m.2) [chi] <= f m)%E.
-+ move=> hv m; case: (hv m) => nu hnu hle.
-  by rewrite -(espe_full_sum _ _ _ _ _ (hc m.1 isT) (hd m.2 isT) hp hq hnu).
-have h31 := erhl2_complete_sum rcl2_empty c d f psi chi hc hd hp hq.
-split; split=> [h|h].
-- exact: (erhl2_sound0 ps _ _ _ _ hg h).
-- exact: (h31 (h23 h)).
-- exact: h23.
-by apply: (erhl2_sound0 ps _ _ _ _ hg); exact: h31.
-Qed.
+Proof. exact: (thm_4_7_op _ op_expect_add op_ge0_add). Qed.
 
 End Complete.
 
 End erhl2.
+
+(* ==================================================================== *)
+(* Next steps                                                            *)
+(* ==================================================================== *)
+(* Done: soundness ([erhl2_sound], [erhl2_sound_lim]), one-sided and      *)
+(* two-sided completeness ([erhl2_complete_oneL/R], [erhl2_mg2]),          *)
+(* Thm 4.7 for a generic [⊕] ([thm_4_7_op]), and the Section 5            *)
+(* applications Thm 5.3, Cor 5.4, 5.6, 5.8 (erhl2_app.v), all with        *)
+(* recursive procedures.  Remaining, in the agreed order:                  *)
+(*                                                                        *)
+(* 1. Kantorovich distance (paper Lemma 5.10, Thm 5.11, Thm 5.12).        *)
+(*    - Define [W1 δ d1 d2] (infimum of [E_ν[δ]] over couplings) and      *)
+(*      1-Lipschitz functions [Lip1 δ f].                                  *)
+(*    - Normalise [f] to [0, h] (the metric is bounded by [h]) so the     *)
+(*      post [f⟨1⟩ - f⟨2⟩ + h] splits as [ψ := f], [χ := h - f], both     *)
+(*      non-negative; then [thm_4_7] (or [thm_4_7_op]) applies.            *)
+(*    - Weak duality ([E_c f - E_d f <= E_ν[δ]] for any coupling) gives   *)
+(*      the completeness direction (W1 <= φ  ==>  derivable) and Lemma    *)
+(*      5.10 (upper bound from soundness).  Short.                        *)
+(*    - Strong duality (no gap, Kantorovich-Rubinstein) is only needed    *)
+(*      for derivable ==> W1 <= φ.  Separate project: finite supports via  *)
+(*      LP / min-cost-flow duality, then countable supports by            *)
+(*      approximation (as strassen/strassen.v does with [dcompact2]).      *)
+(*                                                                        *)
+(* 2. Soundness for posts that read the output masses.                    *)
+(*    [kerhl2_sound] only covers mass-free posts.  Level-n posts          *)
+(*    [g_n := post m (masses_n)] increase to [g_∞] for mass-monotone      *)
+(*    posts; prove a variant [psharp_dlim_mono] of [psharp_dlim]:          *)
+(*    Fatou with a shift ([E_ν0[g_k] <= liminf_n E_νn[g_n]] for k <= n),  *)
+(*    then monotone convergence ([esum_esup_comm]).  Needs a              *)
+(*    left-continuity hypothesis on posts in the masses ([rcond2_lcont]); *)
+(*    the barrier contract [cl_mgt] satisfies it.                         *)
+(*                                                                        *)
+(* 3. Research: [H_Strassen] inside procedure-body proofs.  Currently its *)
+(*    premises must be derived in [rcl2_empty]; the unrestricted rule is  *)
+(*    unsound on sub-distributions, and at level n the slack (termination *)
+(*    deficit) accumulates through [H_rec] unfoldings (~ n * deficit_n).   *)
+(*    - First look for a counterexample (heavy-tailed AST recursion, e.g. *)
+(*      a symmetric random walk as a recursive procedure).                *)
+(*    - Conjecture: sound for positive AST (finite expected recursion     *)
+(*      depth), since then n * P(depth > n) -> 0; prove by carrying a     *)
+(*      slack [K * deficit_n] in the [soundness_n] motive.                *)
+(*                                                                        *)
+(* Housekeeping:                                                          *)
+(*  - move generic lemmas ([pthin], [bind_pthin], [psharp_dom_mono],      *)
+(*    [expectationD_ge0], [expectation_cst1], [ge0_expectation]) to       *)
+(*    star.v / erhl_stmt.v / subpmf_ext.v;                                *)
+(*  - port erhl.v's derived right-sided rules to erhl2;                   *)
+(*  - optionally prove [tvd d1 d2 = 1/2 * \sum_a |d1 a - d2 a|] for full  *)
+(*    distributions (erhl2_app.v);                                        *)
+(*  - document the paper-to-Coq mapping (Thm 4.3 -> [erhl2_sound],       *)
+(*    Thm 4.5 -> [erhl2_complete_oneL/R], Lemma 4.6 -> [erhl2_mg2],       *)
+(*    Thm 4.7 / 6.1(2) -> [thm_4_7_op], Thm 5.3 -> [thm_5_3], ...).        *)
+(* ==================================================================== *)
