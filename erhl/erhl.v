@@ -178,7 +178,7 @@ Inductive derivable : psi -> rphi -> rcond -> cmd -> cmd -> rcond -> Prop :=
     derivable ps cl f c d g
 
 | H_Strassen : forall (Rl : rel M) f c d cl ps,
-    lossless predT c -> lossless predT d ->
+    lossless_ps ps predT c -> lossless_ps ps predT d ->
     (forall M : pred M,
        derivable ps cl (fun m : rmem => (1 + f m)%E) c d
          (fun m' : rmem => ((M m'.1)%:R + (~~ rimage Rl M m'.2)%:R)%:E)) ->
@@ -703,15 +703,15 @@ by rewrite -hax rmset_get1.
 Qed.
 
 Lemma erhl_strassen (Rl : rel M) f c d :
-  lossless predT c -> lossless predT d ->
+  lossless_ps ps predT c -> lossless_ps ps predT d ->
   (forall M : pred M,
      erhl (fun m : rmem => (1 + f m)%E) c d
           (fun m' : rmem => ((M m'.1)%:R + (~~ rimage Rl M m'.2)%:R)%:E)) ->
   erhl f c d (fun m' : rmem => ((~~ Rl m'.1 m'.2)%:R)%:E).
 Proof.
 move=> hc hd h m.
-have w1 : dweight (ssem_ ps c m.1) = 1 by apply: hc; rewrite inE.
-have w2 : dweight (ssem_ ps d m.2) = 1 by apply: hd; rewrite inE.
+have w1 : dweight (ssem_ ps c m.1) = 1 by exact: hc.
+have w2 : dweight (ssem_ ps d m.2) = 1 by exact: hd.
 pose T (P : rmem -> bool) : pred (option M * option M)%type :=
   [pred p | if p is (Some a, Some b) then P (a, b) else false].
 have hraw : forall M : pred M,
