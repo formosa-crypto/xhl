@@ -151,3 +151,34 @@ Lemma rcl2_skip_valid_swap cl : rcl2_skip_valid cl -> rcl2_skip_valid (rphi2_swa
 Proof. by move=> h [s1 s2]; exact: (h (s2, s1)). Qed.
 
 End erhl2.
+
+(* ==================================================================== *)
+(* Contract environments as a structure: the properties needed by the   *)
+(* recursion rule are bundled with the contracts (as [isPhi] in ehl2).  *)
+(* ==================================================================== *)
+HB.mixin Record isRPhi2 {R : realType} {A B : codeType} {X Xg Y : eqType}
+  {M : memType A B X Xg}
+  (cl : option Y -> option Y -> @rclause2 R A B X Xg M) := {
+  rpre_pos2   : rcl2_pre_pos cl;
+  rpost_pos2  : rcl2_post_pos cl;
+  rpost_mono2 : rcl2_post_mono cl;
+  rskip_valid2 : rcl2_skip_valid cl;
+}.
+
+HB.structure Definition RPhi2 {R : realType} {A B : codeType} {X Xg Y : eqType}
+    {M : memType A B X Xg} :=
+  {f of @isRPhi2 R A B X Xg Y M f}.
+
+HB.instance Definition _ {R : realType} {A B : codeType} {X Xg Y : eqType}
+    {M : memType A B X Xg} :=
+  isRPhi2.Build R A B X Xg Y M (@rcl2_empty R A B X Xg Y M)
+    rcl2_pre_pos_empty rcl2_post_pos_empty rcl2_post_mono_empty
+    rcl2_skip_valid_empty.
+
+HB.instance Definition _ {R : realType} {A B : codeType} {X Xg Y : eqType}
+    {M : memType A B X Xg} (cl : @RPhi2.type R A B X Xg Y M) :=
+  isRPhi2.Build R A B X Xg Y M (rphi2_swap cl)
+    (rcl2_pre_pos_swap _ (@rpre_pos2 _ _ _ _ _ _ _ cl))
+    (rcl2_post_pos_swap _ (@rpost_pos2 _ _ _ _ _ _ _ cl))
+    (rcl2_post_mono_swap _ (@rpost_mono2 _ _ _ _ _ _ _ cl))
+    (rcl2_skip_valid_swap _ (@rskip_valid2 _ _ _ _ _ _ _ cl)).

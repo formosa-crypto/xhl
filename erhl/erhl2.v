@@ -41,6 +41,7 @@ Local Notation cmd     := (@cmd_ R A B X Xg M Y).
 Local Notation rcond   := (@rcond R A B X Xg M).
 Local Notation rcond2m := (@rcond2m R A B X Xg M).
 Local Notation rphi2   := (@rphi2 R A B X Xg Y M).
+Local Notation phi2    := (@RPhi2.type R A B X Xg Y M).
 Local Notation psi     := (@psi  R A B X Xg Y M).
 Local Notation vars    := (vars_ X).
 Local Notation gvars   := (vars_ Xg).
@@ -52,13 +53,13 @@ Local Notation rmem    := (rmem A B X Xg M).
 
 Local Notation rlift := (@ehl_stmt.lift R A B _ _ rmem).
 
-Implicit Types (f g h : rcond) (c d : cmd) (cl : rphi2).
+Implicit Types (f g h : rcond) (c d : cmd) (cl : phi2).
 
 (* ==================================================================== *)
 Section Logic.
 Context (ps : psi).
 
-Inductive derivable : rphi2 -> rcond -> cmd -> cmd -> rcond -> Prop :=
+Inductive derivable : phi2 -> rcond -> cmd -> cmd -> rcond -> Prop :=
 (* ---------------------------------------------------------------- *)
 (* Two-sided rules.                                                  *)
 (* ---------------------------------------------------------------- *)
@@ -207,7 +208,7 @@ Inductive derivable : rphi2 -> rcond -> cmd -> cmd -> rcond -> Prop :=
 | H_krhl : forall f g c d cl,
     derivable2 cl f c d (fun _ _ _ => g) -> derivable cl f c d g
 
-with derivable2 : rphi2 -> rcond -> cmd -> cmd -> rcond2m -> Prop :=
+with derivable2 : phi2 -> rcond -> cmd -> cmd -> rcond2m -> Prop :=
 
 | H_rhl : forall f (g : rcond2m) c d cl,
     rcond2_pos g -> rcond2_mono g ->
@@ -219,7 +220,6 @@ with derivable2 : rphi2 -> rcond -> cmd -> cmd -> rcond2m -> Prop :=
       (get_pre2 (cl o1 o2)) (ocmd o1) (ocmd o2) (get_post2 (cl o1 o2))
 
 | H_rec : forall f (g : rcond2m) c d cl cl',
-    rcl2_pre_pos cl -> rcl2_post_pos cl -> rcl2_skip_valid cl ->
     (forall o1 o2,
        derivable2 cl (get_pre2 (cl o1 o2))
          (obody ps o1) (obody ps o2) (get_post2 (cl o1 o2))) ->
@@ -240,15 +240,12 @@ Combined Scheme derivable_mut from derivable_min, derivable2_min.
 
 End Logic.
 
-(* ==================================================================== *)
 Section Sound.
 Context (ps : psi).
 
 Local Notation psn n := (k_inliner_ps1 n ps).
 
 (* -------------------------------------------------------------------- *)
-(* Auxiliary semantic lemmas                                             *)
-
 Lemma erhl_post_le (ps' : psi) f c d (g g' : rcond) :
   erhl_ ps' f c d g' -> (forall m, (g m <= g' m)%E) -> erhl_ ps' f c d g.
 Proof.
@@ -286,38 +283,33 @@ by rewrite /rswap; exact: hle.
 Qed.
 
 (* -------------------------------------------------------------------- *)
-(* Validity of a contract environment at unfolding level [n]            *)
-
 Definition valid_cl_n n cl :=
-  rcl2_post_pos cl /\
   forall o1 o2, kerhl2_ (psn n) (get_pre2 (cl o1 o2))
                   (ocmd o1) (ocmd o2) (get_post2 (cl o1 o2)).
 
 Lemma valid_cl_n_swap n cl : valid_cl_n n cl -> valid_cl_n n (rphi2_swap cl).
 Proof.
-case=> hpos hv; split; first exact: rcl2_post_pos_swap.
-by move=> o1 o2; rewrite /rphi2_swap /=; apply: kerhl2_swap; [exact: hpos | exact: hv].
+move=> hv o1 o2; rewrite /rphi2_swap /=.
+by apply: kerhl2_swap; [exact: rpost_pos2 | exact: hv].
 Qed.
 
 Lemma valid_cl_n_empty n : valid_cl_n n rcl2_empty.
 Proof.
-split=> [|o1 o2 m]; first exact: rcl2_post_pos_empty.
+move=> o1 o2 m.
 have [nu hnu] := exists_scoupling (ssem_ (psn n) (ocmd o1) m.1)
                                   (ssem_ (psn n) (ocmd o2) m.2).
 by exists nu => //; exact: leey.
 Qed.
 
-(* Contracts whose bodies are valid one level down are valid at every  *)
-(* level.                                                                *)
 Lemma cl_calls cl :
-  rcl2_pre_pos cl -> rcl2_post_pos cl -> rcl2_skip_valid cl ->
   (forall o1 o2 n, valid_cl_n n cl ->
      kerhl2_ (psn n) (get_pre2 (cl o1 o2))
        (obody ps o1) (obody ps o2) (get_post2 (cl o1 o2))) ->
   forall n, valid_cl_n n cl.
 Proof.
-move=> hpre hpos hNN hbody; elim=> [|n IH]; split=> // q1 q2 s.
-+ case: q1 => [p1|]; case: q2 => [p2|].
+move=> hbody; elim=> [|n IH] q1 q2 s.
++ have hpre := @rpre_pos2 _ _ _ _ _ _ _ cl.
+  case: q1 => [p1|]; case: q2 => [p2|].
   * exists (pmf_ret (@None M, @None M)).
     - by split; rewrite dmargin_dunit ssem_false_ps dstar_dnull.
     by rewrite expectation_pmf_ret /rstar; exact: hpre.
@@ -334,7 +326,7 @@ move=> hpre hpos hNN hbody; elim=> [|n IH]; split=> // q1 q2 s.
   exists (pmf_ret (Some s.1, Some s.2)).
   - by rewrite !ssemE; apply: scoupling_dunit.
   rewrite expectation_pmf_ret /rstar /rmass /= !ssemE !pmf_retxx.
-  by rewrite -surjective_pairing; exact: hNN.
+  by rewrite -surjective_pairing; exact: rskip_valid2.
 have hstep : forall q,
   ssem_ (psn n.+1) (ocmd q) =1 ssem_ (psn n) (obody ps q).
 + by case=> [p|] s0; rewrite -add1n (inline2_split n 1).
@@ -343,8 +335,6 @@ by rewrite /rmass (hstep q1 s.1) (hstep q2 s.2).
 Qed.
 
 (* -------------------------------------------------------------------- *)
-(* From every level to the limit                                         *)
-
 Lemma erhl_lim f c d (g : rcond) :
   (forall m, (0 <= g m)%E) ->
   (forall n, erhl_ (psn n) f c d g) -> erhl_ ps f c d g.
@@ -358,7 +348,6 @@ by rewrite !ssem_aux_ssem_; exact: (h n m).
 Qed.
 
 (* -------------------------------------------------------------------- *)
-(* Monotonicity of [psharp] in the post and in the distributions        *)
 
 Lemma psharp_le (d1 d2 : Distr M) (g g' : rcond) :
   (forall m, (g m <= g' m)%E) -> (psharp g d1 d2 <= psharp g' d1 d2)%E.
@@ -369,25 +358,25 @@ apply: (le_trans (psharp_lbound _ _ _ _ hnu)); apply: expectation_le.
 by case=> [[a|] [b|]]; rewrite /rstar /=; [exact: hle | exact: lexx..].
 Qed.
 
-(* [pthin r a]: the point [a] kept with probability [r].                *)
 Definition pthin (r : R) (a : M) : Distr M :=
   \bind_(b <- pmf_flip r) (if b then pmf_ret a else pmf_zero).
 
 Lemma pthin_neq r a x : a != x -> pthin r a x = 0.
 Proof.
 move=> hax; rewrite /pthin -pmf_prob_pred1 pmf_prob_bind.
-have -> : (fun b : bool => \P_[if b then pmf_ret a else @pmf_zero R M] (pred1 x))
-        = (fun=> 0).
-+ by apply/funext => -[] /=; rewrite ?pmf_prob_ret /= ?(negbTE hax) ?pmf_prob_zero.
-exact: pmf_expectation0.
+transitivity (\E_[pmf_flip r] (fun=> 0 : R)); last exact: pmf_expectation0.
+apply: supp_eq_pmf_expectation => -[] _ /=.
++ by rewrite pmf_prob_ret /= (negbTE hax).
+exact: pmf_prob_zero.
 Qed.
 
 Lemma pthin_eq r a : 0 <= r <= 1 -> pthin r a a = r.
 Proof.
 move=> hr; rewrite /pthin -pmf_prob_pred1 pmf_prob_bind.
-have -> : (fun b : bool => \P_[if b then pmf_ret a else @pmf_zero R M] (pred1 a))
-        = (fun b : bool => ((pred1 true b)%:R : R)).
-+ by apply/funext => -[] /=; rewrite ?pmf_prob_ret /= ?eqxx ?pmf_prob_zero.
+transitivity (\E_[pmf_flip r] (fun b : bool => ((pred1 true b)%:R : R))).
++ apply: supp_eq_pmf_expectation => -[] _ /=.
+  - by rewrite pmf_prob_ret /= eqxx.
+  exact: pmf_prob_zero.
 by rewrite -pmf_prob_expectation pmf_prob_pred1 pmf_flipE (@minmax_clamp _ 0 1 r hr).
 Qed.
 
@@ -399,14 +388,12 @@ have hy0 : 0 < y by rewrite lt_def hy (le_trans hx hxy).
 by rewrite ler_pdivrMr // mul1r.
 Qed.
 
-(* Thinning [D] pointwise by the ratio [mu / D] gives back [mu].        *)
 Lemma bind_pthin (D mu : Distr M) :
   mu <=1 D -> \bind_(a <- D) pthin (mu a / D a) a =1 mu.
 Proof.
 move=> hle x; rewrite -pmf_prob_pred1 pmf_prob_bind.
-have -> : (fun a => \P_[pthin (mu a / D a) a] (pred1 x))
-        = (fun a => (mu x / D x) * (pred1 x a)%:R).
-+ apply/funext => a; rewrite pmf_prob_pred1.
+transitivity (\E_[D] (fun a => (mu x / D x) * (pred1 x a)%:R)).
++ apply: supp_eq_pmf_expectation => a _; rewrite pmf_prob_pred1.
   have [<-|hax] := eqVneq a x.
   - have hr : 0 <= mu a / D a <= 1.
     + by apply: ratio_bound; rewrite subpmf_ge0 /=; exact: hle.
@@ -421,8 +408,6 @@ rewrite hD invr0 !mulr0; apply/esym/eqP.
 by rewrite eq_le subpmf_ge0 andbT -hD; exact: hle.
 Qed.
 
-(* Domination monotonicity: thin an optimal star-coupling of [D1, D2]   *)
-(* independently on each side by the ratios [mui / Di].                 *)
 Lemma psharp_dom_mono (mu1 mu2 D1 D2 : Distr M) (h : rcond) :
   (forall m, (0 <= h m)%E) -> mu1 <=1 D1 -> mu2 <=1 D2 ->
   (psharp h mu1 mu2 <= psharp h D1 D2)%E.
@@ -466,9 +451,6 @@ by apply: rmono; [exact: (osupp _ _ _ _ s1) | exact: (osupp _ _ _ _ s2)].
 Qed.
 
 (* -------------------------------------------------------------------- *)
-(* Strassen at a truncation level: the premises hold at every level,    *)
-(* hence at the limit, where AST gives the conclusion; it transfers to  *)
-(* the (dominated) level-n distributions by [psharp_dom_mono].          *)
 Lemma strassen_level (Rl : rel M) f c d n :
   lossless_ps ps predT c -> lossless_ps ps predT d ->
   (forall (P : pred M) k,
@@ -489,8 +471,6 @@ exact: (erhl_ierhl_ptL _ _ _ _ (hlim m)).
 Qed.
 
 (* -------------------------------------------------------------------- *)
-(* Soundness, per unfolding level                                        *)
-
 Lemma soundness_n :
   (forall cl f c d g, derivable ps cl f c d g ->
      forall n, valid_cl_n n cl -> erhl_ (psn n) f c d g) /\
@@ -556,10 +536,10 @@ apply: derivable_mut.
   move=> f g c d cl hpos hmono _ IH n hv; apply/kerhl2_erhl => s0.
   apply: (erhl_post_le _ _ _ _ _ _ (IH s0 n hv)) => m'; rewrite /rmass.
   by apply: hmono; rewrite lee_fin; exact: ssem_level_le.
-- (* H_call *) by move=> cl o1 o2 n [_ hv]; exact: hv.
+- (* H_call *) by move=> cl o1 o2 n hv; exact: hv.
 - (* H_rec *)
-  move=> f g c d cl cl' hpre hpos hNN _ IH_body _ IH_c n _.
-  by apply: IH_c; apply: cl_calls => // o1 o2 k hk; exact: IH_body.
+  move=> f g c d cl cl' _ IH_body _ IH_c n _.
+  by apply: IH_c; apply: cl_calls => o1 o2 k hk; exact: IH_body.
 - (* H_adapt *)
   move=> f1 f2 g1 g2 c d cl hg _ IH hc n hv m.
   apply/(erhl_ierhl_pt _ _ _ _ (fun m' => hg _ _ _ _)).
@@ -567,77 +547,65 @@ apply: derivable_mut.
   by apply: erhl_ierhl_ptL; exact: (IH n hv m).
 Qed.
 
-Theorem erhl2_sound cl f c d (g : rcond) :
-  (forall m, (0 <= g m)%E) ->
-  (forall n, valid_cl_n n cl) ->
-  derivable ps cl f c d g -> erhl_ ps f c d g.
+(* -------------------------------------------------------------------- *)
+Definition valid_cl cl :=
+  forall o1 o2, kerhl2_ ps (get_pre2 (cl o1 o2))
+                  (ocmd o1) (ocmd o2) (get_post2 (cl o1 o2)).
+
+Lemma valid_cl_to_n cl : valid_cl cl -> forall n, valid_cl_n n cl.
 Proof.
-move=> hg hv hd; apply: erhl_lim => // n.
-exact: (proj1 soundness_n _ _ _ _ _ hd n (hv n)).
+move=> hv n o1 o2 m.
+set g := get_post2 (cl o1 o2).
+have hpos := @rpost_pos2 _ _ _ _ _ _ _ cl o1 o2.
+have hg : forall m', (0 <= rmass ps (ocmd o1) (ocmd o2) g m m')%E.
++ by move=> m'; exact: hpos.
+apply/(erhl_ierhl_pt _ _ _ _ (fun m' => hpos _ _ _ _)).
+apply: (le_trans (psharp_le _ _ _ (rmass ps (ocmd o1) (ocmd o2) g m) _)).
++ move=> m'; rewrite /rmass; apply: (@rpost_mono2 _ _ _ _ _ _ _ cl).
+  - by rewrite lee_fin; exact: ssem_level_le.
+  by rewrite lee_fin; exact: ssem_level_le.
+apply: (le_trans (psharp_dom_mono _ _ _ _ _ hg (ssem_level_le _ _ _)
+                                   (ssem_level_le _ _ _))).
+by apply: erhl_ierhl_ptL; exact: (hv o1 o2 m).
 Qed.
 
-(* Weight-free posts of the generic judgment.                           *)
+Lemma valid_cl_empty : valid_cl rcl2_empty.
+Proof.
+move=> o1 o2 m.
+have [nu hnu] := exists_scoupling (ssem_ ps (ocmd o1) m.1) (ssem_ ps (ocmd o2) m.2).
+by exists nu => //; exact: leey.
+Qed.
+
+Theorem erhl2_sound cl f c d (g : rcond) :
+  (forall m, (0 <= g m)%E) ->
+  valid_cl cl -> derivable ps cl f c d g -> erhl_ ps f c d g.
+Proof.
+move=> hg hv hd; apply: erhl_lim => // n.
+exact: (proj1 soundness_n _ _ _ _ _ hd n (valid_cl_to_n _ hv n)).
+Qed.
+
 Theorem kerhl2_sound cl f c d (g : rmem -> rmem -> \bar R) :
   (forall m0 m, (0 <= g m0 m)%E) ->
-  (forall n, valid_cl_n n cl) ->
+  valid_cl cl ->
   derivable2 ps cl f c d (fun s0 _ _ s => g s0 s) -> kerhl_ ps f c d g.
 Proof.
 move=> hg hv hd; apply/kerhl_erhl => s0; apply: erhl_lim => // n.
-have := proj2 soundness_n _ _ _ _ _ hd n (hv n).
+have := proj2 soundness_n _ _ _ _ _ hd n (valid_cl_to_n _ hv n).
 by move/kerhl2_erhl; apply.
 Qed.
 
 Corollary erhl2_sound0 f c d (g : rcond) :
   (forall m, (0 <= g m)%E) ->
   derivable ps rcl2_empty f c d g -> erhl_ ps f c d g.
-Proof. by move=> hg; apply: erhl2_sound => // n; exact: valid_cl_n_empty. Qed.
+Proof. by move=> hg; apply: erhl2_sound => //; exact: valid_cl_empty. Qed.
 
 Corollary kerhl2_sound0 f c d (g : rmem -> rmem -> \bar R) :
   (forall m0 m, (0 <= g m0 m)%E) ->
   derivable2 ps rcl2_empty f c d (fun s0 _ _ s => g s0 s) -> kerhl_ ps f c d g.
-Proof. by move=> hg; apply: kerhl2_sound => // n; exact: valid_cl_n_empty. Qed.
-
-(* -------------------------------------------------------------------- *)
-(* Soundness from validity of the contracts at the limit                 *)
-
-Definition valid_cl cl :=
-  rcl2_post_pos cl /\
-  forall o1 o2, kerhl2_ ps (get_pre2 (cl o1 o2))
-                  (ocmd o1) (ocmd o2) (get_post2 (cl o1 o2)).
-
-(* Level-n masses are below the limit masses, so a mass-monotone post   *)
-(* decreases, and the level-n distributions are dominated.              *)
-Lemma valid_cl_to_n cl :
-  rcl2_post_mono cl -> valid_cl cl -> forall n, valid_cl_n n cl.
-Proof.
-move=> hmono [hpos hv] n; split=> // o1 o2 m.
-set g := get_post2 (cl o1 o2).
-have hg : forall m', (0 <= rmass ps (ocmd o1) (ocmd o2) g m m')%E.
-+ by move=> m'; exact: hpos.
-apply/(erhl_ierhl_pt _ _ _ _ (fun m' => hpos _ _ _ _ _ _)).
-apply: (le_trans (psharp_le _ _ _ (rmass ps (ocmd o1) (ocmd o2) g m) _)).
-+ by move=> m'; rewrite /rmass; apply: hmono; rewrite lee_fin; exact: ssem_level_le.
-apply: (le_trans (psharp_dom_mono _ _ _ _ _ hg (ssem_level_le _ _ _)
-                                   (ssem_level_le _ _ _))).
-by apply: erhl_ierhl_ptL; exact: (hv o1 o2 m).
-Qed.
-
-Theorem erhl2_sound_lim cl f c d (g : rcond) :
-  rcl2_post_mono cl -> (forall m, (0 <= g m)%E) ->
-  valid_cl cl -> derivable ps cl f c d g -> erhl_ ps f c d g.
-Proof. by move=> hm hg hv; apply: erhl2_sound => //; exact: valid_cl_to_n. Qed.
-
-Theorem kerhl2_sound_lim cl f c d (g : rmem -> rmem -> \bar R) :
-  rcl2_post_mono cl -> (forall m0 m, (0 <= g m0 m)%E) ->
-  valid_cl cl ->
-  derivable2 ps cl f c d (fun s0 _ _ s => g s0 s) -> kerhl_ ps f c d g.
-Proof. by move=> hm hg hv; apply: kerhl2_sound => //; exact: valid_cl_to_n. Qed.
+Proof. by move=> hg; apply: kerhl2_sound => //; exact: valid_cl_empty. Qed.
 
 End Sound.
 
-(* ==================================================================== *)
-(* Completeness                                                          *)
-(* ==================================================================== *)
 Section Complete.
 Context (ps : psi).
 
@@ -730,13 +698,23 @@ Qed.
 Lemma cl_mgt_skip_valid : rcl2_skip_valid cl_mgt.
 Proof. by move=> s; rewrite /cl_mgt /=; exact: (rcl2_skip_valid_empty s). Qed.
 
-Lemma rphi2_swap_cl_mgt : rphi2_swap cl_mgt = cl_mgt.
+HB.instance Definition _ :=
+  isRPhi2.Build R A B X Xg Y M cl_mgt
+    cl_mgt_pre_pos cl_mgt_post_pos cl_mgt_post_mono cl_mgt_skip_valid.
+
+(* Environments whose left one-sided clauses are the barrier clauses.  *)
+Definition mgt_left (cl : phi2) :=
+  forall p, get_pre2 (cl (Some p) None) =1 (fun _ => 0%E) /\
+    forall m0 r1 r2 m,
+      get_post2 (cl (Some p) None) m0 r1 r2 m = barrier (Some p) None m0 r1 r2 m.
+
+Lemma mgt_left_cl_mgt : mgt_left cl_mgt.
+Proof. by move=> p; split=> [m|m0 r1 r2 m]; rewrite /cl_mgt. Qed.
+
+Lemma mgt_left_swap_cl_mgt : mgt_left (rphi2_swap cl_mgt).
 Proof.
-apply/funext => o1; apply/funext => o2.
-rewrite /rphi2_swap /cl_mgt /onesided addbC.
-case: ifP => _ /=; congr (_, _).
-+ apply/funext => m0; apply/funext => r1; apply/funext => r2; apply/funext => m.
-  by rewrite /rswap2m /barrier /= andbC.
+move=> p; split=> [m|m0 r1 r2 m]; rewrite /rphi2_swap /cl_mgt //=.
+by rewrite /rswap2m /barrier /= andbC.
 Qed.
 
 (* -------------------------------------------------------------------- *)
@@ -819,9 +797,9 @@ move=> hg; split=> [h m1 m2|h].
 by apply: erhl_oneL => // m2 m1; exact: h.
 Qed.
 
-Lemma rel_complete_L c : forall f g,
+Lemma rel_complete_L_gen cl (hcl : mgt_left cl) c : forall f g,
   (forall m, (0 <= g m)%E) ->
-  erhl_ ps f c skip g -> derivable ps cl_mgt f c skip g.
+  erhl_ ps f c skip g -> derivable ps cl f c skip g.
 Proof.
 elim: c => [ | | T x e | T gx ge | T x d | bs cb ihb rs
            | e c1 ih1 c2 ih2 | e c0 ih0 | c1 ih1 c2 ih2 | p ] f g hg hv.
@@ -911,22 +889,32 @@ elim: c => [ | | T x e | T gx ge | T x d | bs cb ihb rs
   exact: lexx.
 - (* call *)
   move/(erhl_skipR_iff _ _ _ hg): hv => hv.
+  have [hpre hpost] := hcl p.
   apply: H_krhl.
-  apply: (@H_adapt ps f (get_pre2 (cl_mgt (Some p) None)) (fun _ _ _ => g)
-            (get_post2 (cl_mgt (Some p) None)) (call p) skip cl_mgt).
+  apply: (@H_adapt ps f (get_pre2 (cl (Some p) None)) (fun _ _ _ => g)
+            (get_post2 (cl (Some p) None)) (call p) skip cl).
   + by move=> *; exact: hg.
-  + exact: (H_call ps cl_mgt (Some p) None).
-  move=> m mu1 mu2; rewrite /cl_mgt /= => hb.
-  apply: (le_trans (barrier_adaptL p g m mu1 mu2 hg hb)).
+  + exact: (H_call ps cl (Some p) None).
+  move=> m mu1 mu2; rewrite hpre => hb.
+  have hb' : (psharp (fun m' : rmem =>
+                barrier (Some p) None m (mu1 m'.1)%:E (mu2 m'.2)%:E m')
+              mu1 mu2 <= 0)%E.
+  + by apply: le_trans hb; apply: psharp_le => m'; rewrite hpost; exact: lexx.
+  apply: (le_trans (barrier_adaptL p g m mu1 mu2 hg hb')).
   by have := hv m.1 m.2; rewrite ssem_call_eq -surjective_pairing.
 Qed.
+
+Lemma rel_complete_L c f g :
+  (forall m, (0 <= g m)%E) ->
+  erhl_ ps f c skip g -> derivable ps cl_mgt f c skip g.
+Proof. exact: (rel_complete_L_gen _ mgt_left_cl_mgt). Qed.
 
 Lemma rel_complete_R c f g :
   (forall m, (0 <= g m)%E) ->
   erhl_ ps f skip c g -> derivable ps cl_mgt f skip c g.
 Proof.
-move=> hg hv; apply: H_Swap => //; rewrite rphi2_swap_cl_mgt.
-apply: rel_complete_L => [m|]; first exact: hg.
+move=> hg hv; apply: H_Swap => //.
+apply: (rel_complete_L_gen _ mgt_left_swap_cl_mgt) => [m|]; first exact: hg.
 exact: (erhl_swapW _ _ _ _ _ hg hv).
 Qed.
 
@@ -1003,9 +991,6 @@ Lemma lift_cl_mgt cl f c d (g : rcond) :
 Proof.
 move=> hg hd; apply: H_krhl.
 apply: (@H_rec ps f (fun _ _ _ => g) c d cl_mgt cl).
-- exact: cl_mgt_pre_pos.
-- exact: cl_mgt_post_pos.
-- exact: cl_mgt_skip_valid.
 - exact: cl_mgt_bodies.
 apply: H_rhl => [m0 r1 r2 m|r1 r1' r2 r2' _ _ m0 m|s0]; [exact: hg | exact: lexx |].
 apply: (H_Weaken _ _ f _ g _ _ hg hd) => m; last exact: lexx.
@@ -1038,9 +1023,6 @@ Theorem kerhl2_complete_oneL cl c f (g : rcond2m) :
 Proof.
 move=> hp hm hv.
 apply: (@H_rec ps f g c skip cl_mgt cl).
-- exact: cl_mgt_pre_pos.
-- exact: cl_mgt_post_pos.
-- exact: cl_mgt_skip_valid.
 - exact: cl_mgt_bodies.
 apply: H_rhl => // s0; apply: rel_complete_L => [m|]; first exact: hp.
 by move/kerhl2_erhl: hv; apply.
@@ -1212,7 +1194,7 @@ End erhl2.
 (* ==================================================================== *)
 (* Next steps                                                            *)
 (* ==================================================================== *)
-(* Done: soundness ([erhl2_sound], [erhl2_sound_lim]), one-sided and      *)
+(* Done: soundness ([erhl2_sound_lim], [kerhl2_sound_lim]), one-sided and *)
 (* two-sided completeness ([erhl2_complete_oneL/R], [erhl2_mg2]),          *)
 (* Thm 4.7 for a generic [⊕] ([thm_4_7_op]), and the Section 5            *)
 (* applications Thm 5.3, Cor 5.4, 5.6, 5.8 (erhl2_app.v), all with        *)
@@ -1233,7 +1215,7 @@ End erhl2.
 (*      approximation (as strassen/strassen.v does with [dcompact2]).      *)
 (*                                                                        *)
 (* 2. Soundness for posts that read the output masses.                    *)
-(*    [kerhl2_sound] only covers mass-free posts.  Level-n posts          *)
+(*    [kerhl2_sound_lim] only covers mass-free posts.  Level-n posts      *)
 (*    [g_n := post m (masses_n)] increase to [g_∞] for mass-monotone      *)
 (*    posts; prove a variant [psharp_dlim_mono] of [psharp_dlim]:          *)
 (*    Fatou with a shift ([E_ν0[g_k] <= liminf_n E_νn[g_n]] for k <= n),  *)
@@ -1258,7 +1240,7 @@ End erhl2.
 (*  - port erhl.v's derived right-sided rules to erhl2;                   *)
 (*  - optionally prove [tvd d1 d2 = 1/2 * \sum_a |d1 a - d2 a|] for full  *)
 (*    distributions (erhl2_app.v);                                        *)
-(*  - document the paper-to-Coq mapping (Thm 4.3 -> [erhl2_sound],       *)
+(*  - document the paper-to-Coq mapping (Thm 4.3 -> [erhl2_sound_lim],   *)
 (*    Thm 4.5 -> [erhl2_complete_oneL/R], Lemma 4.6 -> [erhl2_mg2],       *)
 (*    Thm 4.7 / 6.1(2) -> [thm_4_7_op], Thm 5.3 -> [thm_5_3], ...).        *)
 (* ==================================================================== *)
